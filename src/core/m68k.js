@@ -30,6 +30,16 @@ var CPU_DBG_WRITE_ALLOW_END = 9999999;
 var CPU_DBG_WRITE_FORBID_START = -1;
 var CPU_DBG_WRITE_FORBID_END = -1;
 var CPU_DBG_AFTERINSTR = null;
+var CPU_An_RANGES = [
+  {mode:0, min:-1, max:-1},
+  {mode:0, min:-1, max:-1},
+  {mode:0, min:-1, max:-1},
+  {mode:0, min:-1, max:-1},
+  {mode:0, min:-1, max:-1},
+  {mode:0, min:-1, max:-1},
+  {mode:0, min:-1, max:-1},
+  {mode:0, min:-1, max:-1}
+];
 var CPU_LAST_INTERRUPT_TIME = 0;
 var LAST_GETARG = [];
 var LAST_SETARG = [];
@@ -257,6 +267,22 @@ function lock(_reg, _mask, _reason) {
   data[reg.ind] = { val: reg.tab[reg.ind] & _mask, mask: _mask, reason: _reason};
 }
 
+/*
+_mode : 0 ==> not active
+_mode : 1 ==> test address register every time it changes
+_mode : 2 ==> test address register only when reading or writing memory with (An)
+_mode is a mask, can be 0,1,2,3. Though, 1 will always trigger before 2 so 3 is not different from 1.
+*/
+function DBG_setAnRange(_mode, _index, _min, _max) {
+  CPU_An_RANGES[_index].mode = _mode;
+  CPU_An_RANGES[_index].min = _min;
+  CPU_An_RANGES[_index].max = _max;
+}
+
+function DBG_removeAnRange(_index) {
+  CPU_An_RANGES[_index].min = -1;
+}
+
 
 function checklocks(_line = null) {
   if (CPU_DBG_AFTERINSTR) {
@@ -264,6 +290,21 @@ function checklocks(_line = null) {
       eval(CPU_DBG_AFTERINSTR);
   }
   for (let i = 0; i < 8; i++) {
+    if ((CPU_An_RANGES[i].mode&1) && (CPU_An_RANGES[i].min >= 0)) {
+      if (
+        (_line.arg1 && _line.arg1.tab == regs.a && _line.arg1.ind == i) ||
+        (_line.arg2 && _line.arg2.tab == regs.a && _line.arg2.ind == i)
+        ){
+        if (regs.a[i] < CPU_An_RANGES[i].min) {
+          debug("Range check failed for A"+i+" : " + (CPU_An_RANGES[i].min - regs.a[i]) + " bytes underflow");
+          return;
+        }
+        if (regs.a[i] >= CPU_An_RANGES[i].max) {
+          debug("Range check failed for A"+i+ " : " + (regs.a[i]-CPU_An_RANGES[i].max) + " bytes overflow");
+          return;
+        }
+      }
+    }
     if (lockDataA[i]) {
       const v = regs.a[i] & lockDataA[i].mask;
       if (v != lockDataA[i].val) {
@@ -1633,6 +1674,18 @@ function getArg(_arg, _size, _signed, _isLEA = false, _memOfs = 0) {
           regs.a[7] -= 2; // sp must always be aligned
         else
           r.tab[r.ind] -= _size;
+      }
+      if (r.tab == regs.a) {
+        if ((CPU_An_RANGES[r.ind].mode&2) && (CPU_An_RANGES[r.ind].min >= 0)) {
+          if (regs.a[r.ind] < CPU_An_RANGES[r.ind].min) {
+            debug("Range check failed for A"+r.ind+" : " + (CPU_An_RANGES[r.ind].min - regs.a[r.ind]) + " bytes underflow");
+            return;
+          }
+          if (regs.a[r.ind] >= CPU_An_RANGES[r.ind].max) {
+            debug("Range check failed for A"+r.ind+ " : " + (regs.a[r.ind]-CPU_An_RANGES[r.ind].max) + " bytes overflow");
+            return;
+          }
+        }
       }
       if (_arg.type == 'adrs')
         mem = _arg.value + _memOfs;
