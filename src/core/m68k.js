@@ -2390,8 +2390,6 @@ function SUB(_instr) {
   if (src.err) return src.err;
 
   DisallowPrePost();
-  let dst = getArg(_dest, size, true);
-  if (dst.err) return dst.err;
 
   let srcVal = src.value;
   // extend to 32 bits when destination is an address register
@@ -2399,6 +2397,9 @@ function SUB(_instr) {
     srcVal = extWord(srcVal);
     size = 4;
   }
+
+  let dst = getArg(_dest, size, true);
+  if (dst.err) return dst.err;
 
   switch (size) {
     case 1: setArg(_dest, I_SUB_8(srcVal, dst.value), 1, true); break;
