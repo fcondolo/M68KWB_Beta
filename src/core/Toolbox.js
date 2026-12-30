@@ -229,10 +229,10 @@ class Toolbox {
         let t = this;
 
         // fetch bitplanes count
-        t.bplCount = bitpane_bplCount;
+        t.bplCount = Math.min(6, bitpane_bplCount);
         switch (FX_INFO.platform) {
             case "OCS" :
-                t.bplCount = bitpane_bplCount;
+                t.bplCount = Math.min(6, bitpane_bplCount);
             break;
             case "ST" :
             case "STE" : 

@@ -752,7 +752,10 @@ class JS_ASM_Tools {
     scanvas.width = resolution.w;
     scanvas.height = resolution.h;
     const sctx = scanvas.getContext("2d");
-    sctx.drawImage(BACKBUF_CVS, PLATFORM_OFSX, PLATFORM_OFSY, resolution.w, resolution.h, 0, 0, resolution.w, resolution.h);    
+    // Amiga high resolution: the picture has 2 pixels for each low resolution pixel
+    const scaleX = FX_INFO.platform == 'OCS' ? AMIGA_screenScaleX : 1;
+    scanvas.width = resolution.w * scaleX;
+    sctx.drawImage(BACKBUF_CVS, PLATFORM_OFSX * scaleX, PLATFORM_OFSY, resolution.w * scaleX, resolution.h, 0, 0, resolution.w * scaleX, resolution.h);
     const strData = scanvas.toDataURL("image/octet-stream");
     let saveLink = document.createElement("a");
     saveLink.download = _fileName + ".png";
@@ -796,6 +799,26 @@ class JS_ASM_Tools {
   CPU_DBG_WRITE_ALLOW_END = 9999999;
   }
  
+  /**
+   * Stops the program when it writes (or reads) in a zone of the memory. Can be used for several zones
+   * @param {integer} _start  - Address of the zone
+   * @param {integer} _size   - Size in bytes
+   * @param {string} _reason  - Displayed when the program stops. Can be null
+   * @param {string} _access  - 'write' (default), 'read' or 'all'
+   */
+  protect(_start, _size, _reason = '', _access = 'write') {
+    DebugChecks.removeZones(z => z.source == 'program' && z.start == _start && z.size == _size); // called at each frame
+    DebugChecks.addZone({ start: _start, size: _size, reason: _reason, read: _access != 'write', write: _access != 'read' });
+  }
+
+  /**
+   * Cancels protect()
+   * @param {integer} _start  - Address given to protect(). All the zones if null
+   */
+  unprotect(_start = null) {
+    DebugChecks.removeZones(z => z.source == 'program' && (_start === null || z.start == _start));
+  }
+
   /**
    * Loads a file and returs its contents as a string
    * @param {string} _path  - The file's path

@@ -260,11 +260,11 @@ function lock(_reg, _mask, _reason) {
   else
     data = lockDataD;
 
-  if (data[reg.ind]) {
+  if (data[reg.ind] && data[reg.ind].source != 'debugger') {
     runtimeError68k(_reg + ' already locked', true);
   }
 
-  data[reg.ind] = { val: reg.tab[reg.ind] & _mask, mask: _mask, reason: _reason};
+  data[reg.ind] = { val: reg.tab[reg.ind] & _mask, mask: _mask, reason: _reason, interrupt: M68K_INTERRUPT_STATE};
 }
 
 /*
@@ -290,50 +290,21 @@ function checklocks(_line = null) {
       eval(CPU_DBG_AFTERINSTR);
   }
   for (let i = 0; i < 8; i++) {
-    if ((CPU_An_RANGES[i].mode&1) && (CPU_An_RANGES[i].min >= 0)) {
+    if ((CPU_An_RANGES[i].mode&1) && (CPU_An_RANGES[i].min >= 0) && _line && !_line.isErrorImmune && !DebugChecks.off.ranges) {
       if (
         (_line.arg1 && _line.arg1.tab == regs.a && _line.arg1.ind == i) ||
         (_line.arg2 && _line.arg2.tab == regs.a && _line.arg2.ind == i)
         ){
         if (regs.a[i] < CPU_An_RANGES[i].min) {
-          debug("Range check failed for A"+i+" : " + (CPU_An_RANGES[i].min - regs.a[i]) + " bytes underflow");
-          return;
+          DebugChecks.found.push("Range check failed for A"+i+" : " + (CPU_An_RANGES[i].min - regs.a[i]) + " bytes underflow");
         }
         if (regs.a[i] >= CPU_An_RANGES[i].max) {
-          debug("Range check failed for A"+i+ " : " + (regs.a[i]-CPU_An_RANGES[i].max) + " bytes overflow");
-          return;
-        }
-      }
-    }
-    if (lockDataA[i]) {
-      const v = regs.a[i] & lockDataA[i].mask;
-      if (v != lockDataA[i].val) {
-        const immune = (_line && _line.isErrorImmune) ? true : false;
-        if (immune) {
-          lockDataA[i].val = v; // update with new value
-        } else {
-          if (lockDataA[i].reason)
-            debug('sorry, register A' + i + ' is locked for: ' + lockDataA[i].reason);
-          else
-            debug('sorry, register A' + i + ' is locked');  
-        }
-      }
-    }
-    if (lockDataD[i]) {
-      const v = regs.d[i] & lockDataD[i].mask;
-      if (v != lockDataD[i].val) {
-        const immune = (_line && _line.isErrorImmune) ? true : false;
-        if (immune) {
-          lockDataD[i].val = v;  // update with new value
-        } else {
-          if (lockDataD[i].reason)
-            debug('sorry, register D' + i + ' is locked for: ' + lockDataD[i].reason);
-          else
-            debug('sorry, register D' + i + ' is locked');
+          DebugChecks.found.push("Range check failed for A"+i+ " : " + (regs.a[i]-CPU_An_RANGES[i].max) + " bytes overflow");
         }
       }
     }
   }
+  DebugChecks.afterInstruction(_line);
 }
 
 function unlock(_reg, _check = true) {
@@ -432,21 +403,25 @@ function I_BCHG_32(_instr) {
 
 function I_BCHG_16(_instr) {
   let s = getArg(_instr.arg1, 1, false).value & 15;
+  DisallowPrePost();
   let d = getArg(_instr.arg2, 2, false).value;
   var m = (1 << s) >>> 0;
   regs.z = (d & m) == 0;
   var r = (d ^ m) >>> 0;
   setArg(_instr.arg2, r, 2, false);
+  AllowPrePost();
   return null;
 }
 
 function I_BCHG_8(_instr) {
   let s = getArg(_instr.arg1, 1, false).value & 7;
+  DisallowPrePost();
   let d = getArg(_instr.arg2, 1, false).value;
   var m = (1 << s) >>> 0;
   regs.z = (d & m) == 0;
   var r = (d ^ m) >>> 0;
   setArg(_instr.arg2, r, 1, false);
+  AllowPrePost();
   return null;
 }
 
@@ -462,21 +437,25 @@ function I_BCLR_32(_instr) {
 
 function I_BCLR_16(_instr) {
   let s = getArg(_instr.arg1, 1, false).value & 15;
+  DisallowPrePost();
   let d = getArg(_instr.arg2, 2, false).value;
   var m = (1 << s) >>> 0;
   regs.z = (d & m) == 0;
   var r = (d & ~m) >>> 0;
   setArg(_instr.arg2, r, 2, false);
+  AllowPrePost();
   return null;
 }
 
 function I_BCLR_8(_instr) {
   let s = getArg(_instr.arg1, 1, false).value & 7;
+  DisallowPrePost();
   let d = getArg(_instr.arg2, 1, false).value;
   var m = (1 << s) >>> 0;
   regs.z = (d & m) == 0;
   var r = (d & ~m) >>> 0;
   setArg(_instr.arg2, r, 1, false);
+  AllowPrePost();
   return null;
 }
 
@@ -492,21 +471,25 @@ function I_BSET_32(_instr) {
 
 function I_BSET_16(_instr) {
   let s = getArg(_instr.arg1, 1, false).value & 15;
+  DisallowPrePost();
   let d = getArg(_instr.arg2, 2, false).value;
   var m = (1 << s) >>> 0;
   regs.z = (d & m) == 0;
   var r = (d | m) >>> 0;
   setArg(_instr.arg2, r, 2, false);
+  AllowPrePost();
   return null;
 }
 
 function I_BSET_8(_instr) {
   let s = getArg(_instr.arg1, 1, false).value & 7;
+  DisallowPrePost();
   let d = getArg(_instr.arg2, 1, false).value;
   var m = (1 << s) >>> 0;
   regs.z = (d & m) == 0;
   var r = (d | m) >>> 0;
   setArg(_instr.arg2, r, 1, false);
+  AllowPrePost();
   return null;
 }
 
@@ -527,24 +510,30 @@ function I_BTST_8(_instr) {
 }
 
 function I_NOT_32(_instr) {
+  DisallowPrePost();
   let a = getArg(_instr.arg1, 4, false).value;
   var r = ~a >>> 0;
   flgLogical(r, SIGN_BIT_32);
   setArg(_instr.arg1, r, 4, false);
+  AllowPrePost();
   return null;
 }
 function I_NOT_16(_instr) {
+  DisallowPrePost();
   let a = getArg(_instr.arg1, 2, false).value;
   var r = ~a >>> 0;
-  flgLogical(r, SIGN_BIT_16);
+  flgLogical(r & 0xffff, SIGN_BIT_16);
   setArg(_instr.arg1, r, 2, false);
+  AllowPrePost();
   return null;
 }
 function I_NOT_8(_instr) {
+  DisallowPrePost();
   let a = getArg(_instr.arg1, 1, false).value;
   var r = ~a >>> 0;
-  flgLogical(r, SIGN_BIT_8);
+  flgLogical(r & 0xff, SIGN_BIT_8);
   setArg(_instr.arg1, r, 1, false);
+  AllowPrePost();
   return null;
 }
 
@@ -584,526 +573,213 @@ function I_ADDX_8(_instr) {
   return null;
 }
 
-function I_ROXL_32(_instr) {
-  let s = getArg(_instr.arg1, 4, false).value;
-  let d = getArg(_instr.arg2, 4, false).value;
 
-  var _d = d;
-  var n = s;
-  _instr.updateShiftCycles(n);
-  if (n) {
-    regs.c = (d & (1 << (32-n))) != 0;
-    d = (((d << n) | (d >>> (32-n))) & 0xffffffff) >>> 0;
-    d = ((d & 0xfffffffe) | (regs.x ? 1 : 0)) >>> 0;
-    setArg(_instr.arg2, d, 4, false);
-    regs.x = regs.c;
-  } else regs.c = regs.x;
-  regs.n = (d & 0x80000000) != 0;
-  regs.z = d == 0;
-  regs.v = false;
-  return null;
-}
 
-function I_ROXL_16(_instr) {
-  let s = getArg(_instr.arg1, 2, false).value;
-  let d = getArg(_instr.arg2, 2, false).value;
 
-  var _d = d;
-  var n = s;
-  _instr.updateShiftCycles(n);
-  if (n) {
-    regs.c = (d & (1 << (16-n))) != 0;
-    d = ((d << n) | (d >> (16-n))) & 0xffff;
-    d = (d & 0xfffe) | (regs.x ? 1 : 0);
-    setArg(_instr.arg2, d, 2, false);
-    regs.x = regs.c;
-  } else regs.c = regs.x;
-  regs.n = (d & 0x8000) != 0;
-  regs.z = d == 0;
-  regs.v = false;
-  return null;
-}
 
-function I_ROXL_8(_instr) {
-  let s = getArg(_instr.arg1, 1, false).value;
-  let d = getArg(_instr.arg2, 1, false).value;
 
-  var _d = d;
-  var n = s;
-  _instr.updateShiftCycles(n);
-  if (n) {
-    regs.c = (d & (1 << (8-n))) != 0;
-    d = ((d << n) | (d >> (8-n))) & 0xff;
-    d = (d & 0xfe) | (regs.x ? 1 : 0);
-    setArg(_instr.arg2, d, 1, false);
-    regs.x = regs.c;
-  } else regs.c = regs.x;
-  regs.n = (d & 0x80) != 0;
-  regs.z = d == 0;
-  regs.v = false;
-  return null;
-}
-
-function I_ROXR_32(_instr) {
-  let s = getArg(_instr.arg1, 4, false).value;
-  let d = getArg(_instr.arg2, 4, false).value;
-
-  var _d = d;
-  var n = s;
-  _instr.updateShiftCycles(n);
-  if (n) {
-    regs.c = (d & (1 << (n-1))) != 0;
-    d = (((d << (32-n)) | (d >>> n)) & 0xffffffff) >>> 0;
-    d = ((regs.x ? 0x80000000 : 0) | (d & 0x7fffffff)) >>> 0;
-    setArg(_instr.arg2, d, 4, false);
-    regs.x = regs.c;
-  } else regs.c = regs.x;
-  regs.n = (d & 0x80000000) != 0;
-  regs.z = d == 0;
-  regs.v = false;
-  return null;
-}
-
-function I_ROXR_16(_instr) {
-  let s = getArg(_instr.arg1, 2, false).value;
-  let d = getArg(_instr.arg2, 2, false).value;
-
-  var _d = d;
-  var n = s;
-  _instr.updateShiftCycles(n);
-  if (n) {
-    regs.c = (d & (1 << (n-1))) != 0;
-    d = ((d << (16-n)) | (d >>> n)) & 0xffff;
-    d = (regs.x ? 0x8000 : 0) | (d & 0x7fff);
-    setArg(_instr.arg2, d, 2, false);
-    regs.x = regs.c;
-  } else regs.c = regs.x;
-  regs.n = (d & 0x8000) != 0;
-  regs.z = d == 0;
-  regs.v = false;
-  return null;
-}
-
-function I_ROXR_8(_instr) {
-  let s = getArg(_instr.arg1, 1, false).value;
-  let d = getArg(_instr.arg2, 1, false).value;
-
-  var _d = d;
-  var n = s;
-  _instr.updateShiftCycles(n);
-  if (n) {
-    regs.c = (d & (1 << (n-1))) != 0;
-    d = ((d << (8-n)) | (d >>> n)) & 0xff;
-    d = (regs.x ? 0x80 : 0) | (d & 0x7f);
-    setArg(_instr.arg2, d, 1, false);
-    regs.x = regs.c;
-  } else regs.c = regs.x;
-  regs.n = (d & 0x80) != 0;
-  regs.z = d == 0;
-  regs.v = false;
-  return null;
-}
 
 function I_SUBX_32(_instr) {
   let s = getArg(_instr.arg1, 4, false).value;
+  DisallowPrePost();
   let d = getArg(_instr.arg2, 4, false).value;
   var r = d - s - (regs.x ? 1 : 0); if (r < 0) r += 0x100000000;
   setArg(_instr.arg2, r, 4, false);
   flgSub(s, d, r, 0x80000000, true);
+  AllowPrePost();
   return null;
 }
 
 function I_SUBX_16(_instr) {
   let s = getArg(_instr.arg1, 2, false).value;
+  DisallowPrePost();
   let d = getArg(_instr.arg2, 2, false).value;
   var r = d - s - (regs.x ? 1 : 0); if (r < 0) r += 0x10000;
   setArg(_instr.arg2, r, 2, false);
   flgSub(s, d, r, 0x8000, true);
+  AllowPrePost();
   return null;
 }
 
 function I_SUBX_8(_instr) {
   let s = getArg(_instr.arg1, 1, false).value;
+  DisallowPrePost();
   let d = getArg(_instr.arg2, 1, false).value;
   var r = d - s - (regs.x ? 1 : 0); if (r < 0) r += 0x100;
   setArg(_instr.arg2, r, 1, false);
   flgSub(s, d, r, 0x80, true);
+  AllowPrePost();
   return null;
 }
 
 function I_NEGX_32(_instr) {
+  DisallowPrePost();
   let _source = _instr.arg1;
   let d = getArg(_source, 4, false).value;
   let r = 0 - d - (regs.x ? 1 : 0); if (r < 0) r += 0x100000000;
   setArg(_source, r, 4, false);
-  flgNeg(d, r, 0x80000000, false);
+  flgNeg(d, r, 0x80000000, true);
+  AllowPrePost();
   return null;
 }
 
 function I_NEGX_16(_instr) {
+  DisallowPrePost();
   let _source = _instr.arg1;
   let d = getArg(_source, 2, false).value;
   let r = 0 - d - (regs.x ? 1 : 0); if (r < 0) r += 0x10000;
   setArg(_source, r, 2, false);
-  flgNeg(d, r, 0x8000, false);
+  flgNeg(d, r, 0x8000, true);
+  AllowPrePost();
   return null;
 }
 
 function I_NEGX_8(_instr) {
+  DisallowPrePost();
   let _source = _instr.arg1;
   let d = getArg(_source, 1, false).value;
   let r = 0 - d - (regs.x ? 1 : 0); if (r < 0) r += 0x100;
   setArg(_source, r, 1, false);
-  flgNeg(d, r, 0x80, false);
+  flgNeg(d, r, 0x80, true);
+  AllowPrePost();
   return null;
 }
 
-function I_ASL_32(_instr) {
-  let _source = _instr.arg1;
-  let _dest = _instr.arg2;
-  let ret = null;
 
-  let src = getArg(_source, 1, false);
-  if (src.err) { return src.err; }
 
-  let dst = _dest;
 
-  var n = src.value & 63;
-  _instr.updateShiftCycles(n);
-  var d = dst.tab[dst.ind];
-  if (n) {
-    var sign = (d & 0x80000000) != 0;
-    var mask = ~((1 << (32 - n)) - 1) >>> 0;
-    regs.x = regs.c = (d & (1 << (32 - n))) != 0;
-    regs.v = sign ? (((d & mask) >>> 0) != mask) : (((d & mask) >>> 0) != 0);
-    d = ((d << n) & 0xffffffff) >>> 0;
-    dst.tab[dst.ind] = d;
-  } else regs.v = regs.c = false;
-  regs.n = (d & 0x80000000) != 0;
-  regs.z = d == 0;
-  return ret;
-}
 
-function I_ASL_16(_instr) {
-  let _source = _instr.arg1;
-  let _dest = _instr.arg2;
-  let ret = null;
 
-  let src,dst,n,d;
 
-  if (_dest) {
-    src = getArg(_source, 1, false);
-    if (src.err) { return src.err; }
-    dst = _dest;
-    n = src.value & 63;
-    d = dst.tab[dst.ind] & 0xffff;
-  } else { // lsl.w <ea>
-    src = {value:1};
-    dst = _source;
-    if (dst.err) { return dst.err; }
-    n = 1;
-    d = getArg(_source,2,false).value;
+
+
+
+
+
+
+// All shifts and rotations. _v: value (unsigned), _n: number of bits (0..63), _bits: size of the value (8, 16 or 32)
+// They return the new value, and set the flags. X is not changed when _n is 0
+function I_ASL(_v, _n, _bits) {
+  const mask = _bits == 32 ? 0xffffffff : (1 << _bits) - 1;
+  regs.v = false;
+  regs.c = false;
+  if (_n) {
+    regs.x = regs.c = _n <= _bits && ((_v >>> (_bits - _n)) & 1) != 0;
+    if (_n >= _bits) {
+      regs.v = _v != 0;
+      _v = 0;
+    } else { // V: the sign changed at any time
+      const lost = _v >>> (_bits - 1 - _n);
+      regs.v = lost != 0 && lost != (_n == 31 ? 0xffffffff : (1 << (_n + 1)) - 1);
+      _v = ((_v << _n) & mask) >>> 0;
+    }
   }
-
-  _instr.updateShiftCycles(n);
-
-  if (n) {
-    var sign = (d & 0x8000) != 0;
-    var mask = ~((1 << (16 - n)) - 1) & 0xffff;
-    regs.x = regs.c = (d & (1 << (16 - n))) != 0;
-    regs.v = sign ? (d & mask) != mask : (d & mask) != 0;
-    //regs.v = (d & mask) != mask && (d & mask) != 0;
-    d = ((d << n) & 0xffff) >>> 0;
-    if (_dest)
-      dst.tab[dst.ind] = (dst.tab[dst.ind] & 0xffff0000) | d;
-    else
-      setArg(_source,d,2,true);
-  } else regs.v = regs.c = false;
-  regs.n = (d & 0x8000) != 0;
-  regs.z = d == 0;
-  return ret;
+  return flgShift(_v, _bits);
 }
 
-function I_ASL_8(_instr) {
-  let _source = _instr.arg1;
-  let _dest = _instr.arg2;
-  let ret = null;
-
-  let src = getArg(_source, 1, false);
-  if (src.err) { return src.err; }
-
-  let dst = _dest;
-
-  var n = src.value & 63;
-  _instr.updateShiftCycles(n);
-  var d = dst.tab[dst.ind] & 0xff;
-  if (n) {
-    var sign = (d & 0x80) != 0;
-    var mask = ~((1 << (8 - n)) - 1) & 0xff;
-    regs.x = regs.c = (d & (1 << (8 - n))) != 0;
-    regs.v = sign ? (d & mask) != mask : (d & mask) != 0;
-    d = ((d << n) & 0xff) >>> 0;
-    dst.tab[dst.ind] = (dst.tab[dst.ind] & 0xffffff00) | d;
-  } else regs.v = regs.c = false;
-  regs.n = (d & 0x80) != 0;
-  regs.z = d == 0;
-  return ret;
-}
-
-function I_ASR_32(_instr) {
-  let _source = _instr.arg1;
-  let _dest = _instr.arg2;
-  let ret = null;
-
-  let src = getArg(_source, 1, false);
-  if (src.err) { return src.err; }
-
-  let dst = _dest;
-
-  var n = src.value & 63;
-  _instr.updateShiftCycles(n);
-  var d = dst.tab[dst.ind];
-  if (n) {
-    regs.x = regs.c = (d & (1 << (n - 1))) != 0;
-    d = (d >> n) >>> 0; //js 32
-    dst.tab[dst.ind] = d;
-  } else regs.c = false;
-  regs.n = (d & 0x80000000) != 0;
-  regs.z = d == 0;
+function I_LSL(_v, _n, _bits) {
+  _v = I_ASL(_v, _n, _bits);
   regs.v = false;
-  return ret;
+  return _v;
 }
 
-function I_ASR_16(_instr) {
-  let _source = _instr.arg1;
-  let _dest = _instr.arg2;
-  let ret = null;
-
-  let src,dst,n,d;
-
-  if (_dest) {
-    src = getArg(_source, 1, false);
-    if (src.err) { return src.err; }
-    dst = _dest;
-    n = src.value & 63;
-    d = dst.tab[dst.ind] & 0xffff;
-  } else { // lsl.w <ea>
-    src = {value:1};
-    dst = _source;
-    if (dst.err) { return dst.err; }
-    n = 1;
-    d = getArg(_source,2,false).value;
+function I_LSR(_v, _n, _bits) {
+  regs.v = false;
+  regs.c = false;
+  if (_n) {
+    regs.x = regs.c = _n <= _bits && ((_v >>> (_n - 1)) & 1) != 0;
+    _v = _n >= _bits ? 0 : _v >>> _n;
   }
-
-  _instr.updateShiftCycles(n);
-  if (n) {
-    regs.x = regs.c = (d & (1 << (n - 1))) != 0;
-    d = extWord(d); d = ((d >> n) & 0xffff) >>> 0; //js 32
-    if (_dest)
-      dst.tab[dst.ind] = (dst.tab[dst.ind] & 0xffff0000) | d;
-    else
-      setArg(_source,d,2,true);
-  } else regs.c = false;
-  regs.n = (d & 0x8000) != 0;
-  regs.z = d == 0;
-  regs.v = false;
-  return ret;
+  return flgShift(_v, _bits);
 }
 
-function I_ASR_8(_instr) {
-  let _source = _instr.arg1;
-  let _dest = _instr.arg2;
-  let ret = null;
-
-  let src = getArg(_source, 1, false);
-  if (src.err) { return src.err; }
-
-  let dst = _dest;
-
-  var n = src.value & 63;
-  _instr.updateShiftCycles(n);
-  var d = dst.tab[dst.ind] & 0xff;
-  if (n) {
-    regs.x = regs.c = (d & (1 << (n - 1))) != 0;
-    d = extByte(d); d = ((d >> n) & 0xff) >>> 0; //js 32
-    dst.tab[dst.ind] = (dst.tab[dst.ind] & 0xffffff00) | d;
-  } else regs.c = false;
-  regs.n = (d & 0x80) != 0;
-  regs.z = d == 0;
+function I_ASR(_v, _n, _bits) {
+  const signed = (_v << (32 - _bits)) >> (32 - _bits);
   regs.v = false;
-  return ret;
-}
-
-function I_LSL_32(_instr) {
-  let _source = _instr.arg1;
-  let _dest = _instr.arg2;
-  let ret = null;
-
-  let src = getArg(_source, 1, false);
-  if (src.err) { return src.err; }
-
-  let dst = _dest;
-
-
-  var n = src.value & 63;
-  _instr.updateShiftCycles(n);
-  var d = dst.tab[dst.ind];
-
-  if (n) {
-    regs.x = regs.c = (d & (1 << (32 - n))) != 0;
-    d = ((d << n) & 0xffffffff) >>> 0;
-    dst.tab[dst.ind] = d;
-  } else regs.c = false;
-  regs.n = (d & 0x80000000) != 0;
-  regs.z = d == 0;
-  regs.v = false;
-  return ret;
-}
-
-function I_LSL_16(_instr) {
-  let _source = _instr.arg1;
-  let _dest = _instr.arg2;
-  let ret = null;
-
-  let src,dst,n,d;
-
-  if (_dest) {
-    src = getArg(_source, 1, false);
-    if (src.err) { return src.err; }
-    dst = _dest;
-    n = src.value & 63;
-    d = dst.tab[dst.ind] & 0xffff;
-  } else { // lsl.w <ea>
-    src = {value:1};
-    dst = _source;
-    if (dst.err) { return dst.err; }
-    n = 1;
-    d = getArg(_source,2,false).value;
+  regs.c = false;
+  if (_n) {
+    regs.x = regs.c = ((signed >> Math.min(_n - 1, 31)) & 1) != 0;
+    _v = ((signed >> Math.min(_n, 31)) & (_bits == 32 ? 0xffffffff : (1 << _bits) - 1)) >>> 0;
   }
-
-  _instr.updateShiftCycles(n);
-  if (n) {
-    regs.x = regs.c = (d & (1 << (16 - n))) != 0;
-    d = ((d << n) & 0xffff) >>> 0;
-    if (_dest)
-      dst.tab[dst.ind] = (dst.tab[dst.ind] & 0xffff0000) | d;
-    else
-      setArg(_source,d,2,false);
-  } else regs.c = false;
-  regs.n = (d & 0x8000) != 0;
-  regs.z = d == 0;
-  regs.v = false;
-  return ret;
+  return flgShift(_v, _bits);
 }
 
-function I_LSL_8(_instr) {
-  let _source = _instr.arg1;
-  let _dest = _instr.arg2;
-  let ret = null;
-
-  let src = getArg(_source, 1, false);
-  if (src.err) { return src.err; }
-
-  let dst = _dest;
-
-  var n = src.value & 63;
-  _instr.updateShiftCycles(n);
-  var d = dst.tab[dst.ind] & 0xff;
-  if (n) {
-    regs.x = regs.c = (d & (1 << (8 - n))) != 0;
-    d = ((d << n) & 0xff) >>> 0;
-    dst.tab[dst.ind] = (dst.tab[dst.ind] & 0xffffff00) | d;
-  } else regs.c = false;
-  regs.n = (d & 0x80) != 0;
-  regs.z = d == 0;
+function I_ROL(_v, _n, _bits) {
+  const k = _n % _bits;
+  if (k) _v = (((_v << k) | (_v >>> (_bits - k))) & (_bits == 32 ? 0xffffffff : (1 << _bits) - 1)) >>> 0;
   regs.v = false;
-  return ret;
+  regs.c = _n != 0 && (_v & 1) != 0;
+  return flgShift(_v, _bits);
 }
 
-function I_LSR_32(_instr) {
-  let _source = _instr.arg1;
-  let _dest = _instr.arg2;
-  let ret = null;
-
-  let src = getArg(_source, 1, false);
-  if (src.err) { return src.err; }
-
-  let dst = _dest;
-
-  var n = src.value & 63;
-  _instr.updateShiftCycles(n);
-  var d = dst.tab[dst.ind];
-  if (n) {
-    regs.x = regs.c = (d & (1 << (n - 1))) != 0;
-    d = d >>> n;
-    dst.tab[dst.ind] = d;
-  } else regs.c = false;
-  regs.n = (d & 0x80000000) != 0;
-  regs.z = d == 0;
+function I_ROR(_v, _n, _bits) {
+  const k = _n % _bits;
+  if (k) _v = (((_v >>> k) | (_v << (_bits - k))) & (_bits == 32 ? 0xffffffff : (1 << _bits) - 1)) >>> 0;
   regs.v = false;
-  return ret;
+  regs.c = _n != 0 && ((_v >>> (_bits - 1)) & 1) != 0;
+  return flgShift(_v, _bits);
 }
 
-function I_LSR_16(_instr) {
-  let _source = _instr.arg1;
-  let _dest = _instr.arg2;
-  let ret = null;
-
-  let src,dst,n,d;
-
-  if (_dest) {
-    src = getArg(_source, 1, false);
-    if (src.err) { return src.err; }
-    dst = _dest;
-    n = src.value & 63;
-    d = dst.tab[dst.ind] & 0xffff;
-  } else { // lsl.w <ea>
-    src = {value:1};
-    dst = _source;
-    if (dst.err) { return dst.err; }
-    n = 1;
-    d = getArg(_source,2,false).value;
+function I_ROXL(_v, _n, _bits) {
+  const mask = _bits == 32 ? 0xffffffff : (1 << _bits) - 1;
+  let x = regs.x ? 1 : 0;
+  for (let k = _n % (_bits + 1); k > 0; k--) {
+    const out = (_v >>> (_bits - 1)) & 1;
+    _v = (((_v << 1) | x) & mask) >>> 0;
+    x = out;
   }
-
-
-  _instr.updateShiftCycles(n);
-  if (n) {
-    regs.x = regs.c = (d & (1 << (n - 1))) != 0;
-    d >>= n;
-    if (_dest)
-      dst.tab[dst.ind] = (dst.tab[dst.ind] & 0xffff0000) | d;
-    else
-      setArg(_source,d,2,false);
-  } else regs.c = false;
-  regs.n = (d & 0x8000) != 0;
-  regs.z = d == 0;
   regs.v = false;
-  return ret;
+  regs.x = regs.c = x != 0;
+  return flgShift(_v, _bits);
 }
 
-function I_LSR_8(_instr) {
-  let _source = _instr.arg1;
-  let _dest = _instr.arg2;
-  let ret = null;
-
-  let src = getArg(_source, 1, false);
-  if (src.err) { return src.err; }
-
-  let dst = _dest;
-
-  var n = src.value & 63;
-  _instr.updateShiftCycles(n);
-  var d = dst.tab[dst.ind] & 0xff;
-  if (n) {
-    regs.x = regs.c = (d & (1 << (n - 1))) != 0;
-    d >>= n;
-    dst.tab[dst.ind] = (dst.tab[dst.ind] & 0xffffff00) | d;
-  } else regs.c = false;
-  regs.n = (d & 0x80) != 0;
-  regs.z = d == 0;
+function I_ROXR(_v, _n, _bits) {
+  let x = regs.x ? 1 : 0;
+  for (let k = _n % (_bits + 1); k > 0; k--) {
+    const out = _v & 1;
+    _v = ((_v >>> 1) | (x << (_bits - 1))) >>> 0;
+    x = out;
+  }
   regs.v = false;
-  return ret;
+  regs.x = regs.c = x != 0;
+  return flgShift(_v, _bits);
 }
+
+function flgShift(_v, _bits) {
+  regs.n = ((_v >>> (_bits - 1)) & 1) != 0;
+  regs.z = _v == 0;
+  return _v;
+}
+
+function shift(_instr, _func) {
+  if (!_instr.arg2) { // memory, one bit
+    DisallowPrePost();
+    const v = getArg(_instr.arg1, 2, false).value;
+    setArg(_instr.arg1, _func(v, 1, 16), 2, false);
+    AllowPrePost();
+    return null;
+  }
+  const n = getArg(_instr.arg1, 1, false).value & 63;
+  const dst = _instr.arg2;
+  const v = dst.tab[dst.ind];
+  switch (_instr.instrSize) {
+    case 1: dst.tab[dst.ind] = (v & 0xffffff00) | _func(v & 0xff, n, 8); break;
+    case 2: dst.tab[dst.ind] = (v & 0xffff0000) | _func(v & 0xffff, n, 16); break;
+    case 4: dst.tab[dst.ind] = _func(v, n, 32); break;
+    default: return 'unknown instruction';
+  }
+  if (DEBUGGER_tracing) LAST_SETARG.push({arg:dst, val:dst.tab[dst.ind]});
+  return null;
+}
+
+function ASL(_instr) { return shift(_instr, I_ASL); }
+function ASR(_instr) { return shift(_instr, I_ASR); }
+function LSL(_instr) { return shift(_instr, I_LSL); }
+function LSR(_instr) { return shift(_instr, I_LSR); }
+function ROL(_instr) { return shift(_instr, I_ROL); }
+function ROR(_instr) { return shift(_instr, I_ROR); }
+function ROXL(_instr) { return shift(_instr, I_ROXL); }
+function ROXR(_instr) { return shift(_instr, I_ROXR); }
 
 function I_SWAP(_instr) {
   const arg = _instr.arg1;
@@ -1127,6 +803,7 @@ function I_MULS(_instr) {
   let dst = getArg(_dest, 2, true);
   if (dst.err) { return dst.err; }
 
+  M68K_Cycles.onMul(src.value, true);
   var s = src.value;
   var d = dst.value;
   var sign = s ^ d;
@@ -1155,6 +832,7 @@ function I_MULU(_instr) {
   let dst = getArg(_dest, 2, false);
   if (dst.err) { return dst.err; }
 
+  M68K_Cycles.onMul(src.value, false);
   var s = src.value;
   var d = dst.value;
   var r = s * d;
@@ -1208,8 +886,9 @@ function I_DIVS(_source, _dest, _e) {
       if (CPU_CONFIG.check_div_overflow && _e) {
         runtimeError68k("DIVISION OVERFLOW: " + Math.floor(d) + " / " + Math.floor(s) + " = "  + quo + ERRORIMMUNE_COMMENT, true);
       }
+      return _dest; // the register is not changed
     }
-    var rem = Math.abs(Math.floor(d % s));
+    var rem = d % s; // same sign as the dividend
     let uquo = new Uint16Array(1);
     uquo[0] = quo;
     _dest = ((rem & 0xffff) << 16) | uquo[0];
@@ -1230,7 +909,7 @@ function I_DIVU(_source, _dest, _e = true) {
     runtimeError68k("DIVISION BY 0");
     return 0;
   } else {
-    var d = Math.floor(_dest);
+    var d = Math.floor(_dest) >>> 0;
     if (M68K_COLLECT_DIVS_STATS) onDivision(d, s);
     var quo = (d / s) >>> 0;
     regs.v = false;
@@ -1249,89 +928,11 @@ function I_DIVU(_source, _dest, _e = true) {
   }
 }
 
-function I_ROL_32(_amount, _dest) {
-  var d = _dest;
-  var n = _amount & 63;
-  if (n) {
-    regs.c = (d & (1 << (32 - n))) != 0;
-    d = (((d << n) | (d >>> (32 - n))) & 0xffffffff) >>> 0;
-    _dest = d;
-  } else regs.c = false;
-  regs.n = (d & 0x80000000) != 0;
-  regs.z = d == 0;
-  regs.v = false;
-  return _dest;
-}
 
-function I_ROL_16(_amount, _dest) {
-  var d = _dest & 0xffff;
-  var n = _amount & 63;
-  if (n) {
-    regs.c = (d & (1 << (16 - n))) != 0;
-    d = (((d << n) | (d >> (16 - n))) & 0xffff) >>> 0;
-    _dest = (_dest & 0xffff0000) | d;
-  } else regs.c = false;
-  regs.n = (d & 0x8000) != 0;
-  regs.z = d == 0;
-  regs.v = false;
-  return _dest;
-}
 
-function I_ROL_8(_amount, _dest) {
-  var d = _dest & 0xff;
-  var n = _amount & 63;
-  if (n) {
-    regs.c = (d & (1 << (8 - n))) != 0;
-    d = (((d << n) | (d >> (8 - n))) & 0xff) >>> 0;
-    _dest = (_dest & 0xffffff00) | d;
-  } else regs.c = false;
-  regs.n = (d & 0x80) != 0;
-  regs.z = d == 0;
-  regs.v = false;
-  return _dest;
-}
 
-function I_ROR_32(_amount, _dest) {
-  var d = _dest;
-  var n = _amount & 63;
-  if (n) {
-    regs.c = (d & (1 << (n - 1))) != 0;
-    d = (((d << (32 - n)) | (d >>> n)) & 0xffffffff) >>> 0;
-    _dest = d;
-  } else regs.c = false;
-  regs.n = (d & 0x80000000) != 0;
-  regs.z = d == 0;
-  regs.v = false;
-  return _dest;
-}
 
-function I_ROR_16(_amount, _dest) {
-  var d = _dest & 0xffff;
-  var n = _amount & 63;
-  if (n) {
-    regs.c = (d & (1 << (n - 1))) != 0;
-    d = (((d << (16 - n)) | (d >>> n)) & 0xffff) >>> 0;
-    _dest = (_dest & 0xffff0000) | d;
-  } else regs.c = false;
-  regs.n = (d & 0x8000) != 0;
-  regs.z = d == 0;
-  regs.v = false;
-  return _dest;
-}
 
-function I_ROR_8(_amount, _dest) {
-  var d = _dest & 0xff;
-  var n = _amount & 63;
-  if (n) {
-    regs.c = (d & (1 << (n - 1))) != 0;
-    d = (((d << (8 - n)) | (d >>> n)) & 0xff) >>> 0;
-    _dest = (_dest & 0xffffff00) | d;
-  } else regs.c = false;
-  regs.n = (d & 0x80) != 0;
-  regs.z = d == 0;
-  regs.v = false;
-  return _dest;
-}
 
 function I_ADD_8(_src, _dst) {
   var s = _src & 0xff;
@@ -1569,9 +1170,8 @@ function I_EOR_8(_src, _dst) {
 function I_EXT_16(_tab, _ind) {
   var d = _tab[_ind] & 0xff;
   var r = (d & 0x80) ? 0xff00 | d : d;
-  d = (d & 0xffff0000) | r;
   flgLogical(r, 0x8000);
-  _tab[_ind] = d;
+  _tab[_ind] = (_tab[_ind] & 0xffff0000) | r;
 }
 
 function I_EXT_32(_tab, _ind) {
@@ -1633,6 +1233,13 @@ function I_MOVEP_16(_instr) {
 }
 
 
+// value of the index register, e.g: d0.w in (a0,d0.w) or label(pc,d0.w)
+function getIndexValue(_arg) {
+  const v = _arg.indTab[_arg.indInd];
+  if (_arg.indLong) return v | 0;
+  return castWord(v & 0xffff);
+}
+
 function getArg(_arg, _size, _signed, _isLEA = false, _memOfs = 0) {
   //if (_signed)
     //debugger; // at this stage, everything should be unsigned. decoding of signed/unsigned should be in calling instruction
@@ -1675,28 +1282,15 @@ function getArg(_arg, _size, _signed, _isLEA = false, _memOfs = 0) {
         else
           r.tab[r.ind] -= _size;
       }
-      if (r.tab == regs.a) {
-        if ((CPU_An_RANGES[r.ind].mode&2) && (CPU_An_RANGES[r.ind].min >= 0)) {
-          if (regs.a[r.ind] < CPU_An_RANGES[r.ind].min) {
-            debug("Range check failed for A"+r.ind+" : " + (CPU_An_RANGES[r.ind].min - regs.a[r.ind]) + " bytes underflow");
-            return;
-          }
-          if (regs.a[r.ind] >= CPU_An_RANGES[r.ind].max) {
-            debug("Range check failed for A"+r.ind+ " : " + (regs.a[r.ind]-CPU_An_RANGES[r.ind].max) + " bytes overflow");
-            return;
-          }
-        }
-      }
       if (_arg.type == 'adrs')
         mem = _arg.value + _memOfs;
       else
         mem = r.tab[r.ind];
       if (_arg.disp) mem += _arg.disp;
       if (_arg.indReg) {
-        let indVal = _arg.indTab[_arg.indInd] & 0xffff;
-        indVal = castWord(indVal);        
-        mem += indVal;
+        mem += getIndexValue(_arg);
       }
+      if (r.tab == regs.a && (CPU_An_RANGES[r.ind].mode&2)) DebugChecks.onRangeAccess(r.ind, mem, _size);
       ret.value = MACHINE.getRAMValue(mem,_size,false);      
       if (_arg.postincrement && getArgAllowPostInc) {
         if (r.tab == regs.a && r.ind == 7 && _size == 1)
@@ -1708,7 +1302,7 @@ function getArg(_arg, _size, _signed, _isLEA = false, _memOfs = 0) {
       break;
     default:
       if (!isNaN(_arg.isLabelIndex)) {
-        ret.value = MACHINE.getRAMValue(CODERPARSER_SINGLETON.labels[_arg.isLabelIndex].dcData + _memOfs, _size, false);
+        ret.value = MACHINE.getRAMValue(CODERPARSER_SINGLETON.labels[_arg.isLabelIndex].dcData + _memOfs + (_arg.indReg ? getIndexValue(_arg) : 0), _size, false);
     if (DEBUGGER_tracing) LAST_GETARG.push({arg:_arg, val:ret.value});
         return ret;
       }
@@ -1766,12 +1360,11 @@ function setArg(_arg, _value, _size, _signed, _ofs) {
       let mem = r.tab[r.ind];
       if (_arg.disp) mem += _arg.disp;
       if (_arg.indReg) {
-        let indVal = _arg.indTab[_arg.indInd] & 0xffff;
-        indVal = castWord(indVal);        
-        mem += indVal;
+        mem += getIndexValue(_arg);
       }
       if (_ofs)
         mem += _ofs;
+      if (r.tab == regs.a && (CPU_An_RANGES[r.ind].mode&2)) DebugChecks.onRangeAccess(r.ind, mem, _size);
       MACHINE.setRAMValue(_value, mem,_size);      
       if (_arg.postincrement) {
         if (r.tab == regs.a && r.ind == 7 && _size == 1)
@@ -1854,9 +1447,8 @@ function getEffectiveAddressFromArg(_arg) {
     base = _arg.tab[_arg.ind];
   else if (_arg.type == 'imm') // immediate address (constant)
     base = _arg.value; // trick to load constants such as 'lea CUSTOM,a6'
-  else if (_arg.type == 'adrs') {
-    return _arg.value;
-  }
+  else if (_arg.type == 'adrs')
+    base = _arg.value;
   else {
     debugger;
     main_Alert("getEffectiveAddressFromArg: can't interpret agument: " + _arg.str);
@@ -1865,9 +1457,7 @@ function getEffectiveAddressFromArg(_arg) {
   if (_arg.disp) // indirect addressing displacement
     base += _arg.disp;
   if (_arg.indReg) {
-    let indVal = _arg.indTab[_arg.indInd] & 0xffff;
-    indVal = castWord(indVal);        
-    base += indVal;
+    base += getIndexValue(_arg);
   }
   return base;
 }
@@ -1936,8 +1526,8 @@ function MOVEA_X(_instr) {
   let _dest = _instr.arg2;
   let ret = null;
   let val = getArg(_source, _instr.instrSize, false, _source.isFetchingCodeLabel).value;
+  if (_instr.instrSize == 2) val = extWord(val); // does not change the flags
   _dest.tab[_dest.ind] = val;
-  if (_instr.instrSize == 2) I_EXT_32(_dest.tab, _dest.ind);
  
   const isAdReg = (_dest.type == 'reg') && (_dest.tab == regs.a);
   if (!isAdReg) // flags not updated when writing to address register
@@ -1956,6 +1546,7 @@ function DIVU(_instr) {
   let dst = getArg(_dest, 4, false);
   if (dst.err) { return dst.err; }
 
+  M68K_Cycles.onDivu(dst.value, src.value);
   setArg(_dest, I_DIVU(src.value, dst.value, !_instr.isErrorImmune), 4, false);
   return ret;
 }
@@ -1971,6 +1562,7 @@ function DIVS(_instr) {
   let dst = getArg(_dest, 4, true);
   if (dst.err) { return dst.err; }
 
+  M68K_Cycles.onDivs(dst.value, src.value);
   setArg(_dest, I_DIVS(src.value, dst.value, !_instr.isErrorImmune), 4, true);
   return ret;
 }
@@ -1984,72 +1576,54 @@ function MOVE(_instr) {
   }
 }
 
+const MOVEM_VALUES = new Uint32Array(16);
 function MOVEM(_instr) {
   if (_instr.instrSize < 2)
     return { err: 'movem size can be only .w or .l' };
+  const size = _instr.instrSize;
   if (_instr.arg1.movem) { // registers ==> memory
     if (_instr.arg2.movem)
       return { err: "movem can't use registers lists both as source and destination" };
-    let _dest = _instr.arg2;
+    const list = _instr.arg1.movem;
+    const _dest = _instr.arg2;
+    const count = list.length;
+    const values = MOVEM_VALUES; // read before writing: the address register can be in the list
+    for (let i = 0; i < count; i++) {
+      values[i] = list[i].tab[list[i].ind];
+      if (DEBUGGER_tracing) LAST_GETARG.push({arg:list[i], val:values[i]});
+    }
     let destOfs = 0;
-    if (_dest.predecrement) { // store registers in reverse order when dest is predecremented (i.e., -(An))
-      for (let i = _instr.arg1.movem.length - 1; i >= 0; i--) {
-        let _source = _instr.arg1;
-        _source.reg = _instr.arg1.movem[i].reg;
-        _source.tab = _instr.arg1.movem[i].tab;
-        _source.ind = _instr.arg1.movem[i].ind;
-        let res = setArg(_dest, getArg(_source, _instr.instrSize, false).value, _instr.instrSize, false, destOfs);
-        if (res.err) return res.err;
-      }
-    } else {
-      for (let i = 0; i < _instr.arg1.movem.length; i++) {
-        let _source = _instr.arg1;
-        _source.reg = _instr.arg1.movem[i].reg;
-        _source.tab = _instr.arg1.movem[i].tab;
-        _source.ind = _instr.arg1.movem[i].ind;
-
-        let valueToSet = getArg(_source, _instr.instrSize, false).value;
-        let res = setArg(_dest, valueToSet, _instr.instrSize, false, destOfs);
-        if (res.err) return res.err;
-        // When a group of registers is transferred to or from memory (using an addressing mode other than pre-decrementing or postincrementing), the registers are transferred starting at the specified address and up through higher addresses.
-        if ((!_dest.postincrement) && (!_dest.predecrement))
-          destOfs += _instr.instrSize;
-      }
+    for (let k = 0; k < count; k++) {
+      const i = _dest.predecrement ? count - 1 - k : k; // store registers in reverse order when dest is predecremented (i.e., -(An))
+      const res = setArg(_dest, values[i], size, false, destOfs);
+      if (res.err) return res.err;
+      // When a group of registers is transferred to or from memory (using an addressing mode other than pre-decrementing or postincrementing), the registers are transferred starting at the specified address and up through higher addresses.
+      if (!_dest.predecrement) destOfs += size;
     }
     return null;
   }
   if (_instr.arg2.movem) { // memory ==> registers
-    let _source = _instr.arg1;
-    let readOfs = 0;
-    let restoreSource = null;
-    if (_source.type == 'ind') {
-      if ((_source.tab == regs.a) && (!_source.postincrement) && (!_source.predecrement))
-      {
-        restoreSource = _source.tab[_source.ind];
-      }
-    }
-    for (let i = 0; i < _instr.arg2.movem.length; i++) {
-      // let _dest = _instr.arg2;
-      // _dest.reg = _instr.arg2.movem[i].reg;
-      // _dest.tab = _instr.arg2.movem[i].tab;
-      // _dest.ind = _instr.arg2.movem[i].ind;
-      let val = getArg(_source, _instr.instrSize, false, false, readOfs).value;
-      // When a group of registers is transferred to or from memory (using an addressing mode other than pre-decrementing or postincrementing), the registers are transferred starting at the specified address and up through higher addresses.
-      if (restoreSource)
-        _source.tab[_source.ind] += _instr.instrSize;
-
+    const _source = _instr.arg1;
+    const list = _instr.arg2.movem;
+    const count = list.length;
+    const values = MOVEM_VALUES; // the registers of the address can be in the list: they are changed at the end
+    const isInd = _source.type == 'ind' && _source.tab == regs.a;
+    const base = isInd ? _source.tab[_source.ind] : 0;
+    for (let i = 0; i < count; i++) {
+      let val;
+      if (isInd && !_source.postincrement) {
+        _source.tab[_source.ind] = base + i * size;
+        val = getArg(_source, size, false).value;
+      } else
+        val = getArg(_source, size, false, false, _source.postincrement ? 0 : i * size).value;
       // MOVEM.W sign-extends words when writing to data or address registers
-      if (_instr.instrSize == 2) {
-        const r = (val & 0x8000) ? ((0xffff0000 | val) >>> 0) : val;
-        val = r;  
-      }
-      _instr.arg2.movem[i].tab[_instr.arg2.movem[i].ind] = val;
-      //let res = setArg(_dest, val, 4, false);
-      //if (res.err) return res.err;
-      readOfs += _instr.instrSize;
+      values[i] = size == 2 ? extWord(val) : val;
     }
-    if (restoreSource)
-      _source.tab[_source.ind] = restoreSource;
+    const end = isInd && _source.postincrement ? _source.tab[_source.ind] : base;
+    if (isInd) _source.tab[_source.ind] = end;
+    for (let i = 0; i < count; i++)
+      list[i].tab[list[i].ind] = values[i];
+    if (isInd && _source.postincrement) _source.tab[_source.ind] = end; // when it is in the list, the value read from memory is lost
     return null;
   }
   main_Alert("let Soundy know: fucked up movem");
@@ -2057,47 +1631,7 @@ function MOVEM(_instr) {
 }
 
 
-function ROR(_instr) {
-  let ret = null;
 
-  if (_instr.arg2) {
-    let amount = getArg(_instr.arg1, _instr.instrSize, false).value & 63;
-    let r = _instr.arg2; // let r = registerFromName(_instr.arg2.reg);
-    _instr.updateShiftCycles(amount);
-    switch (_instr.instrSize) {
-      case 1: r.tab[r.ind] = I_ROR_8(amount, r.tab[r.ind]); break;
-      case 2: r.tab[r.ind] = I_ROR_16(amount, r.tab[r.ind]); break;
-      case 4: r.tab[r.ind] = I_ROR_32(amount, r.tab[r.ind]); break;
-      default: return 'unknown instruction';
-    }
-  } else { // ror.w <ea>
-    _instr.updateShiftCycles(1);
-    let v = getArg(_instr.arg1, 2, false).value;
-    setArg(_instr.arg1, I_ROR_16(1, v), 2, false);
-  }
-  
-  return ret;
-}
-
-function ROL(_instr) {
-  let ret = null;
-  if (_instr.arg2) {
-    let amount = getArg(_instr.arg1, _instr.instrSize, false).value & 63;
-    let r = _instr.arg2; // let r = registerFromName(_instr.arg2.reg);
-    _instr.updateShiftCycles(amount);
-    switch (_instr.instrSize) {
-      case 1: r.tab[r.ind] = I_ROL_8(amount, r.tab[r.ind]); break;
-      case 2: r.tab[r.ind] = I_ROL_16(amount, r.tab[r.ind]); break;
-      case 4: r.tab[r.ind] = I_ROL_32(amount, r.tab[r.ind]); break;
-      default: return 'unknown instruction';
-    }
-  } else { // rol.w <ea>
-    _instr.updateShiftCycles(1);
-    let v = getArg(_instr.arg1, 2, false).value;
-    setArg(_instr.arg1, I_ROL_16(1, v), 2, false);
-  }
-  return ret;
-}
 
 function ADD(_instr) {
   let ret = null;
@@ -2114,6 +1648,13 @@ function ADD(_instr) {
   if ((size == 2) && (_dest.tab == regs.a) && (_dest.type == 'reg')) {
     srcVal = extWord(srcVal);
     size = 4;
+  }
+
+  if ((_dest.type == 'reg') && (_dest.tab == regs.a)) { // address registers: the flags are not changed
+    AllowPrePost();
+    _dest.tab[_dest.ind] += srcVal;
+    if (DEBUGGER_tracing) LAST_SETARG.push({arg:_dest, val:_dest.tab[_dest.ind]});
+    return ret;
   }
 
   DisallowPrePost();
@@ -2261,25 +1802,7 @@ function ADDX(_instr) {
   return null;
 }
 
-function ROXL(_instr) {
-  switch (_instr.instrSize) {
-    case 1: I_ROXL_8(_instr); break;
-    case 2: I_ROXL_16(_instr); break;
-    case 4: I_ROXL_32(_instr); break;
-    default: return 'unknown instruction';
-  }
-  return null;
-}
 
-function ROXR(_instr) {
-  switch (_instr.instrSize) {
-    case 1: I_ROXR_8(_instr); break;
-    case 2: I_ROXR_16(_instr); break;
-    case 4: I_ROXR_32(_instr); break;
-    default: return 'unknown instruction';
-  }
-  return null;
-}
 
 function SUBX(_instr) {
   switch (_instr.instrSize) {
@@ -2303,6 +1826,14 @@ function NEGX(_instr) {
 
 function MOVEP(_instr) {
   DEBUGGER_saveAndSetParanoid(false);
+  if (_instr.arg1.type != 'reg') { // memory to register
+    const a = getEffectiveAddressFromArg(_instr.arg1);
+    let v = 0;
+    for (let i = 0; i < _instr.instrSize; i++) v = (v << 8) | MACHINE.getRAMValue(a + i * 2, 1, false);
+    setArg(_instr.arg2, v, _instr.instrSize, false);
+    DEBUGGER_restoreParanoid();
+    return null;
+  }
   switch (_instr.instrSize) {
     case 2: I_MOVEP_16(_instr); break;
     case 4: I_MOVEP_32(_instr); break;
@@ -2398,6 +1929,13 @@ function SUB(_instr) {
     size = 4;
   }
 
+  if ((_dest.type == 'reg') && (_dest.tab == regs.a)) { // address registers: the flags are not changed
+    AllowPrePost();
+    _dest.tab[_dest.ind] -= srcVal;
+    if (DEBUGGER_tracing) LAST_SETARG.push({arg:_dest, val:_dest.tab[_dest.ind]});
+    return ret;
+  }
+
   let dst = getArg(_dest, size, true);
   if (dst.err) return dst.err;
 
@@ -2424,54 +1962,10 @@ function EXT(_instr) {
   return ret;
 }
 
-function ASL(_instr) {
-  let ret = null;
-
-  switch (_instr.instrSize) {
-    case 1: I_ASL_8(_instr); break;
-    case 2: I_ASL_16(_instr); break;
-    case 4: I_ASL_32(_instr); break;
-    default: return 'unknown instruction';
-  }
-  return ret;
-}
-
-function ASR(_instr) {
-  let ret = null;
-
-  switch (_instr.instrSize) {
-    case 1: I_ASR_8(_instr); break;
-    case 2: I_ASR_16(_instr); break;
-    case 4: I_ASR_32(_instr); break;
-    default: return 'unknown instruction';
-  }
-  return ret;
-}
 
 
-function LSL(_instr) {
-  let ret = null;
 
-  switch (_instr.instrSize) {
-    case 1: I_LSL_8(_instr); break;
-    case 2: I_LSL_16(_instr); break;
-    case 4: I_LSL_32(_instr); break;
-    default: return 'unknown instruction';
-  }
-  return ret;
-}
 
-function LSR(_instr) {
-  let ret = null;
-
-  switch (_instr.instrSize) {
-    case 1: I_LSR_8(_instr); break;
-    case 2: I_LSR_16(_instr); break;
-    case 4: I_LSR_32(_instr); break;
-    default: return 'unknown instruction';
-  }
-  return ret;
-}
 
 
 function CLR(_instr) {
@@ -2490,6 +1984,7 @@ function CLR(_instr) {
 
 function NEG(_instr) {
   let ret = null;
+  DisallowPrePost();
 
   let src = getArg(_instr.arg1, _instr.instrSize, true);
 
@@ -2499,11 +1994,20 @@ function NEG(_instr) {
     case 4: setArg(_instr.arg1,I_NEG_32(src.value), 4, true); break;
     default: return 'unknown instruction size';
   }
+  AllowPrePost();
   return ret;
 }
 
 function CMP(_instr) {
   let ret = null;
+  if (_instr.arg2.type == 'reg' && _instr.arg2.tab == regs.a) { // CMPA: always compares 32 bits
+    let s = getArg(_instr.arg1, _instr.instrSize, true).value;
+    if (_instr.instrSize == 2) s = extWord(s);
+    const d = getArg(_instr.arg2, 4, true).value;
+    let r = d - s; if (r < 0) r += 0x100000000;
+    flgCmp(s, d, r, 0x80000000);
+    return ret;
+  }
   switch (_instr.instrSize) {
     case 1: I_CMP_8(_instr); break;
     case 2: I_CMP_16(_instr); break;
@@ -2652,6 +2156,148 @@ function NOT_IMPLEMENTED(_instr) {
   return null;
 }
 
+function getCCR() {
+  return (regs.x ? 16 : 0) | (regs.n ? 8 : 0) | (regs.z ? 4 : 0) | (regs.v ? 2 : 0) | (regs.c ? 1 : 0);
+}
+
+function setCCR(_v) {
+  regs.x = (_v & 16) != 0;
+  regs.n = (_v & 8) != 0;
+  regs.z = (_v & 4) != 0;
+  regs.v = (_v & 2) != 0;
+  regs.c = (_v & 1) != 0;
+}
+
+// System byte of SR: it is stored, but interrupts are not masked by it, and there is no privilege violation
+function getSR() {
+  return (regs.sr & 0xff00) | (MACHINE.super ? 0x2000 : 0) | getCCR();
+}
+
+function setSR(_v) {
+  regs.sr = _v & 0xa700;
+  setCCR(_v);
+}
+
+function MOVE_FROM_SR(_instr) { const res = setArg(_instr.arg2, getSR(), 2, false); return res.err || null; }
+function MOVE_TO_SR(_instr) { setSR(getArg(_instr.arg1, 2, false).value); return null; }
+function ANDI_SR(_instr) { setSR(getSR() & _instr.arg1.value); return null; }
+function ORI_SR(_instr) { setSR(getSR() | _instr.arg1.value); return null; }
+function EORI_SR(_instr) { setSR(getSR() ^ _instr.arg1.value); return null; }
+
+// USP: in an interrupt, a7 is the supervisor stack, and USP the stack of the program
+function MOVE_TO_USP(_instr) {
+  if (MACHINE.super) MACHINE.userStack = regs.a[_instr.arg1.ind];
+  else regs.usp = regs.a[_instr.arg1.ind];
+  return null;
+}
+
+function MOVE_FROM_USP(_instr) {
+  regs.a[_instr.arg2.ind] = MACHINE.super ? MACHINE.userStack : regs.usp;
+  return null;
+}
+
+// interrupts don't happen at a precise moment: does not wait
+function STOP(_instr) {
+  setSR(_instr.arg1.value);
+  return null;
+}
+
+// resets the peripherals of the real machine: nothing to do here
+function RESET(_instr) {
+  return null;
+}
+
+function MOVE_TO_CCR(_instr) { setCCR(getArg(_instr.arg1, 2, false).value); return null; }
+function ANDI_CCR(_instr) { setCCR(getCCR() & _instr.arg1.value); return null; }
+function ORI_CCR(_instr) { setCCR(getCCR() | _instr.arg1.value); return null; }
+function EORI_CCR(_instr) { setCCR(getCCR() ^ _instr.arg1.value); return null; }
+
+// Reads a byte, and writes the byte returned by _func(value) at the same place
+function modifyByte(_arg, _func) {
+  DisallowPrePost();
+  const v = getArg(_arg, 1, false).value;
+  setArg(_arg, _func(v), 1, false);
+  AllowPrePost();
+  return null;
+}
+
+function TAS(_instr) {
+  return modifyByte(_instr.arg1, v => { flgLogical(v, SIGN_BIT_8); return v | 0x80; });
+}
+
+// Z is only cleared, never set. N and V are undefined
+function flgBCD(_r, _carry) {
+  regs.x = regs.c = _carry;
+  regs.n = (_r & 0x80) != 0;
+  if (_r) regs.z = false;
+  return _r;
+}
+
+function subtractBCD(_d, _s) {
+  const x = regs.x ? 1 : 0;
+  let r = _d - _s - x;
+  if ((_d & 15) - (_s & 15) - x < 0) r -= 6;
+  const carry = _d - _s - x < 0;
+  if (carry) r -= 0x60;
+  return flgBCD(r & 0xff, carry || r < 0);
+}
+
+function ABCD(_instr) {
+  const s = getArg(_instr.arg1, 1, false).value;
+  return modifyByte(_instr.arg2, d => {
+    let r = (s & 15) + (d & 15) + (regs.x ? 1 : 0);
+    if (r > 9) r += 6;
+    r += (s & 0xf0) + (d & 0xf0);
+    const carry = r > 0x99;
+    if (carry) r += 0x60;
+    return flgBCD(r & 0xff, carry);
+  });
+}
+
+function SBCD(_instr) {
+  const s = getArg(_instr.arg1, 1, false).value;
+  return modifyByte(_instr.arg2, d => subtractBCD(d, s));
+}
+
+function NBCD(_instr) {
+  return modifyByte(_instr.arg1, d => subtractBCD(0, d));
+}
+
+function CHK(_instr) {
+  const max = castWord(getArg(_instr.arg1, 2, false).value);
+  const v = castWord(getArg(_instr.arg2, 2, false).value);
+  if (v < 0 || v > max) {
+    regs.n = v < 0;
+    runtimeError68k("CHK: " + _instr.arg2.str + " is " + v + ", outside of 0.." + max);
+  }
+  return null;
+}
+
+function TRAPV(_instr) {
+  if (regs.v) runtimeError68k("TRAPV: overflow");
+  return null;
+}
+
+function LINK(_instr) {
+  const a = _instr.arg1.ind;
+  STACK_PUSH(a == 7 ? regs.a[7] - 4 : regs.a[a], 4);
+  regs.a[a] = regs.a[7];
+  regs.a[7] += _instr.arg2.value;
+  return null;
+}
+
+function UNLK(_instr) {
+  const a = _instr.arg1.ind;
+  regs.a[7] = regs.a[a];
+  regs.a[a] = STACK_POP(4);
+  return null;
+}
+
+function RTR(_instr) {
+  setCCR(STACK_POP(2));
+  return RTS(_instr);
+}
+
 function EVEN(_instr) {
   return null;
 }
@@ -2677,16 +2323,16 @@ function BCCExec(_l, _cond) {
 
 function DBCCExec(_l, _v) {
   if (_v != -1) {
-    _l.cycles = 10; // branch taken
     M68K_NEXTIP = _l.branchIP; 
     reportBranch(M68K_IP);
-  } else {
-    _l.cycles = 14; // cc is false
   }
 }
 
 function CCIsTrue(_l) {
-    _l.cycles = 12;
+}
+
+function DBT(_line) {
+  return CCIsTrue(_line);
 }
 
 function BHI(_line) { BCCExec(_line,((!regs.c) && (!regs.z)));}			// !C && !Z
@@ -2708,11 +2354,21 @@ function BSR(_line) {
   STACK_PUSH(M68K_NEXTIP, 4);
   if (!isNaN(_line.branchAx)) 
     M68K_NEXTIP = regs.a[_line.branchAx]; 
-  else if (_line.branchAnRn != null)
-    M68K_NEXTIP = regs.a[_line.branchAnRn.An] + TOOLS.toInt16(_line.branchAnRn.rTab[_line.branchAnRn.rInd]);
+  else if (_line.branchIndirect)
+    M68K_NEXTIP = getEffectiveAddressFromArg(_line.branchIndirect);
+  else if (_line.arg1.pcRel && _line.arg1.indReg)
+    M68K_NEXTIP = getIndexedBranchIP(_line);
   else 
     M68K_NEXTIP = _line.branchIP;
 }
+// destination of: jmp label(pc,d0.w)
+function getIndexedBranchIP(_line) {
+  const ip = _line.branchIP + getIndexValue(_line.arg1);
+  if ((ip & 1) || (ip < M68K_VECTORS_ZONE_SIZE) || (ip >= MACHINE.maxCodeAdrs))
+    runtimeError68k("Jumping to a wrong address: $" + (ip>>>0).toString(16));
+  return ip;
+}
+
 function BRA(_line) { 
   reportBranch(M68K_IP); 
   if (!isNaN(_line.branchAx)) {
@@ -2722,13 +2378,15 @@ function BRA(_line) {
       if (M68K_NEXTIP > MACHINE.maxCodeAdrs) runtimeError68k("Pointing to the wrong address? Instruction jumping above code section: $"  + M68K_NEXTIP.toString(16) + ERRORIMMUNE_COMMENT, true);
     }  
   }
-  else if (_line.branchAnRn != null) {
-    M68K_NEXTIP = regs.a[_line.branchAnRn.An] + TOOLS.toInt16(_line.branchAnRn.rTab[_line.branchAnRn.rInd]);
+  else if (_line.branchIndirect) {
+    M68K_NEXTIP = getEffectiveAddressFromArg(_line.branchIndirect);
     if (!_line.isErrorImmune && DEBUGGER_isParanoid()) {
       if (M68K_NEXTIP < M68K_VECTORS_ZONE_SIZE) runtimeError68k("Pointing to the wrong address? Instruction jumping below code section: $"  + M68K_NEXTIP.toString(16) + ERRORIMMUNE_COMMENT, true);
       if (M68K_NEXTIP > MACHINE.maxCodeAdrs) runtimeError68k("Pointing to the wrong address? Instruction jumping above code section: $"  + M68K_NEXTIP.toString(16) + ERRORIMMUNE_COMMENT, true);
     }  
   }
+  else if (_line.arg1.pcRel && _line.arg1.indReg)
+    M68K_NEXTIP = getIndexedBranchIP(_line);
   else M68K_NEXTIP = _line.branchIP;
 }
 
@@ -2899,10 +2557,13 @@ function reAssemble(_ip,_count) {
       byteCode[w++] = CPU_CODE_SECTION[_ip + k];
     }
     let r = decode_instruction_generated(byteCode, _ip);
-    let str = InstructionToString(r.instruction).fullString;
+    const text = InstructionToString(r.instruction, _ip);
+    let str = text.fullString;
     line = new LineParser("disassembly", str, str);
+    line.codeSectionOfs = _ip;
     CODERPARSER_SINGLETON.process_oneLineInstr(line);
     if (CODERPARSER_SINGLETON.stopGlobalCompilation) return null;
+    CODERPARSER_SINGLETON.solveDisassembledBranch(line);
     CODERPARSER_SINGLETON.process_executionCallback_oneLine(line);
     line.IP = _ip;
     line.codeSectionOfs = _ip;
@@ -2916,12 +2577,8 @@ function reAssemble(_ip,_count) {
       ASMBL_ADRSTOLINE[_ip] = PARSER_lines.length;
       PARSER_lines.push(line);  
     }
-    let out = {tab:new Uint8Array(16), ofs:0};
-    asmbl_go(line, out);
-    if (out.ofs > 0) {
-      line.instrBytes = out.ofs;
-      _ip += out.ofs;
-    }
+    line.instrBytes = r.bytes_used;
+    _ip += r.bytes_used;
   }
   if (DEBUGGER_tracing)  
     DEBUGGER_initFile();
@@ -2931,6 +2588,7 @@ function reAssemble(_ip,_count) {
 }
 
 function DBG_ExitASMBackToJS() {
+  if (PROFILER.on) PROFILER.closeAll();
   DEBUGGER_insideInvoke = null;
   MACHINE.super = false;
   M68K_INTERRUPT_STATE = null;
@@ -2943,33 +2601,35 @@ function CPU_EvaluateVBL(_nextInstr) {
 
   let doInterrupt = M68K_FORCENEXTVBL;
 
-  if (DEBUGGER_tracing) { // do not trust clock when tracing, use cycle counter instead
-    DEBUGGER_restoreParanoid();
-    return;/*
-    if (M68K_INTERRUPT_COUNTER >= M68K_TICKS_PER_FRAME)
-      doInterrupt = true;*/
+  if (DEBUGGER_tracing || CPU_CONFIG.vbl_from_cycles) { // do not trust clock when tracing, use cycle counter instead
+    if (M68K_INTERRUPT_COUNTER >= M68K_TICKS_PER_FRAME) doInterrupt = true;
+    else if (SOUND.on && !DEBUGGER_tracing && SOUND.vblPending) doInterrupt = SOUND.isVBLDue(0);
   } else { // use clock when not tracing, way more accurate
     const ctime = new Date().getTime();
-    if (ctime - CPU_LAST_INTERRUPT_TIME >= 16) {
+    if (SOUND.on ? SOUND.isVBLDue(ctime) : ctime - CPU_LAST_INTERRUPT_TIME >= 16) {
       CPU_LAST_INTERRUPT_TIME = ctime;
       doInterrupt = true;
     }
   }
 
- 
+  if (doInterrupt && MACHINE.super && M68K_INTERRUPT_STATE == null) { // in an HBL routine: right after it
+    if (M68K_VBL_CALLBACK) M68K_FORCENEXTVBL = true;
+    doInterrupt = false;
+  }
   if (doInterrupt && (M68K_INTERRUPT_STATE == null)) {
-      switch (FX_INFO.platform) {
-        case "ST" :
-        case "STE" :
-        {
-          let frameIndex = MACHINE.getRAMValue(0x466,4,false);
-          MACHINE.setRAMValue(frameIndex+1,0x466,4);
-        }
-        break;
-      }  
-      if (M68K_VBL_CALLBACK) {
+    M68K_INTERRUPT_COUNTER = 0;
+    if (SOUND.on) SOUND.onVBL();
+    switch (FX_INFO.platform) {
+      case "ST" :
+      case "STE" :
+      {
+        let frameIndex = MACHINE.getRAMValue(0x466,4,false);
+        MACHINE.setRAMValue(frameIndex+1,0x466,4);
+      }
+      break;
+    }
+    if (M68K_VBL_CALLBACK) {
       //console.log("ENTERING VBL");
-      M68K_INTERRUPT_COUNTER = 0;    
       M68K_INTERRUPT_STATE = "VBL";
       M68K_FORCENEXTVBL = false;
       reportBranch(M68K_VBL_INTERRUPT);  // specific address to indicate interrupt instead of actual branch
@@ -2982,7 +2642,9 @@ function CPU_EvaluateVBL(_nextInstr) {
 }
 
 
-async function execCPU() {
+// Executes instructions until the routine called by invoke68K() is finished.
+// Returns CPU_PAUSED if the program must stop before the next instruction: see CPU_task()
+function execCPU() {
   if (!DEBUGGER_insideInvoke) {
     main_Alert("should not call execCPU() outside of an invoke");
     debugger;
@@ -2997,6 +2659,7 @@ async function execCPU() {
       return;
     }
     regs.PC = M68K_IP;
+    DebugChecks.current = null;
     let line = null;
     let lineIndex = ASMBL_ADRSTOLINE[M68K_IP];
     //if (typeof lineIndex == 'undefined') debugger;
@@ -3064,22 +2727,7 @@ async function execCPU() {
 
     DEBUGGER_BeforeInstr();
 
-    if (DEBUGGER_tracing && !DEBUGGER_canStep && !DEBUGGER_traceTillRTS && !DEBUGGER_runTillIP) {
-        WAITING_USERINPUT = true;
-        if (!pluginInterfaceSingleton) {
-          document.addEventListener('keydown', onKeyHandler);
-          function onKeyHandler(e) {
-            if (!DEBUGGER_tracing || DEBUGGER_canStep || DEBUGGER_traceTillRTS || DEBUGGER_runTillIP) {
-              document.removeEventListener('keydown', onKeyHandler);
-              WAITING_USERINPUT = false;
-            }
-          }
-        }
-        if (WAITING_USERINPUT) {
-          // tracing asm? skip the rest on the FX update and jump back to the main loop
-          throw new Error("WAITING_USERINPUT");
-        }
-    }
+    if (DEBUGGER_tracing && RUN.mustPauseCPU()) return CPU_PAUSED;
 
     if (line.isInstr) { // if actual 68k code
       if (M68K_DEBUGNEXTLINE) {
@@ -3092,8 +2740,14 @@ async function execCPU() {
         MACHINE.forceExitAsm = false;
         LAST_GETARG = [];
         LAST_SETARG = [];
-        return;
+        RUN.waiting = 'asm';
+        RUN.waitingSince = Date.now();
+        return CPU_PAUSED;
       }
+      if (TIME_MACHINE) TIME_MACHINE.onCPUInstr();
+      const timing = line.jsString ? null : line.timing || M68K_Cycles.setLine(line, M68K_IP);
+      const steps = !timing ? null : timing.test ? M68K_Cycles.prepare(line, timing) : timing.steps;
+      DebugChecks.current = line;
       const out = line.call(line);
       if (MACHINE.forceExitAsm) {
         MACHINE.forceExitAsm = false;
@@ -3102,17 +2756,16 @@ async function execCPU() {
         return;
       }
 
-      if (TIME_MACHINE) TIME_MACHINE.onCPUInstr();
       M68K_LASTEXEC[M68K_EXECUTED%16] = line;
       M68K_EXECUTED++;
        
       //console.log("executed: " + line.filtered);
-      if (!isNaN(line.cycles)) {
-        M68K_CYCLES += line.cycles;
-        M68K_INTERRUPT_COUNTER += line.cycles;  
-      } else {
-        line.cycles = 0;
-        debugger;
+      if (timing) {
+        const cycles = M68K_Cycles.duration(steps, M68K_CYCLES & 2, M68K_IDLECYCLES);
+        M68K_CYCLES += cycles;
+        M68K_INTERRUPT_COUNTER += cycles;
+        if (PROFILER.on) PROFILER.add(regs.PC, cycles, line, out);
+        if (timing.test) line.cycles = M68K_Cycles.rounded(M68K_Cycles.duration(steps, 0, M68K_IDLECYCLES)); // depends on the values
       }
 
       /* don't do this, would forbid jumping to auto generated code
@@ -3138,9 +2791,6 @@ async function execCPU() {
             LAST_GETARG = [];
             LAST_SETARG = [];
             return;
-          }
-          else if (DEBUGGER_tracing && !DEBUGGER_canStep && !DEBUGGER_runTillIP) {
-            await canExecuteNextInstr();
           }
           main_Alert("RTS + out = " + out);
           LAST_GETARG = [];
@@ -3169,72 +2819,68 @@ async function execCPU() {
 
     CPU_EvaluateVBL(M68K_IP);
 
-    if (DEBUGGER_traceTillRTS)
-      DEBUGGER_canStep = true;
-    else
-      DEBUGGER_canStep = false;
-
-      if (CPU_CONFIG.watchdog_maxInstr > 0) {
-        WATCHDOG++;
-        if (WATCHDOG > CPU_CONFIG.watchdog_maxInstr) { // avoid blocking infinite loop
-          debug("watchdog triggered: infinite loop? If not, increase CPU_CONFIG.watchdog_maxInstr, or set it to 0 to disable watchdog");
-          return;
-        }
+    if (CPU_CONFIG.watchdog_maxInstr > 0) {
+      WATCHDOG++;
+      if (WATCHDOG > CPU_CONFIG.watchdog_maxInstr) { // avoid blocking infinite loop
+        debug("watchdog triggered: infinite loop? If not, increase CPU_CONFIG.watchdog_maxInstr, or set it to 0 to disable watchdog");
+        RUN.waiting = 'asm';
+        RUN.waitingSince = Date.now();
+        return CPU_PAUSED;
       }
+    }
   }
 
   runtimeError68k("CPU is lost! Are you still executing source code? IP = $" + M68K_IP.toString(16));
   DEBUGGER_insideInvoke = null;
 }
 
-function invoke68K(_label, _trace) {
+// Executes the CPU until the end of the routine. Does a "yield" each time the program is paused
+function* CPU_task() {
+  while (execCPU() === CPU_PAUSED) yield 'asm';
+  if (MACHINE.stop) yield 'stopped'; // after an error. DEBUGGER_insideInvoke is kept, to see where it was
+  DEBUGGER_insideInvoke = null;
+}
+
+// Calls an asm routine. The JavaScript of the FX uses this version instead of invoke68K(): see JSConverter.js
+function* invoke68K_task(_label, _trace) {
   if (MACHINE.super) {
     main_Alert("Not sure how the JS could invoke anything if the CPU is executing an interruption. contact Soundy (if possible, send the browser's call stack)");
     debugger;
     return;
-  } else {
-    if (!_label) {
-      debugger;
-      main_Alert("can't invoke null label");
-      return;
-    }
-  
-    if (DEBUGGER_insideInvoke) {
-      //debugger;
-      if (DEBUGGER_insideInvoke == _label) {
-        if (DEBUGGER_tracing) {
-          return; // Already tracing this function. The main loop will call CPU update on this function, we're good
-        }
-      }  
-      main_Alert("error: can't invoke68K '" + _label + "' while already executing '" + DEBUGGER_insideInvoke + "'. asm invoking js invoking asm is not supported");
-      return;
-    }
-    M68K_IP = CODERPARSER_SINGLETON.getLabelCodeSectionOffset(_label);
   }
-  if (_trace || DEBUGGER_PAUSEUPDATE) {
-    setTraceMode(true);
-  }
-
-  if (M68K_IP >= 0) {
-    DEBUGGER_insideInvoke = _label;
-    if (!DEBUGGER_tracing) {
-      execCPU();
-    }
-    if (WAITING_USERINPUT) {
-      // tracing asm? skip the rest on the FX update and jump back to the main loop
-      throw new Error("WAITING_USERINPUT");
-    }
-    return;
-  } else {
+  if (!_label) {
     debugger;
-    main_Alert("invoke68K: invoked asm label not found: " + _label);  
+    main_Alert("can't invoke null label");
+    return;
   }
+  if (MACHINE.stop) return; // an error stopped the program
+  if (DEBUGGER_insideInvoke) {
+    main_Alert("error: can't invoke68K '" + _label + "' while already executing '" + DEBUGGER_insideInvoke + "'. asm invoking js invoking asm is not supported");
+    return;
+  }
+  const adrs = CODERPARSER_SINGLETON.getLabelCodeSectionOffset(_label);
+  if (!(adrs >= 0)) {
+    debugger;
+    main_Alert("invoke68K: invoked asm label not found: " + _label);
+    return;
+  }
+  M68K_IP = adrs;
+  AllowPrePost(); // may have been left disabled by an instruction that failed
+  if (_trace) RUN.breakIn();
+  DEBUGGER_insideInvoke = _label;
+  DebugChecks.onInvoke();
+  yield* CPU_task();
+}
+
+// Calls an asm routine, from JavaScript that was not converted
+function invoke68K(_label, _trace) {
+  RUN.launch(invoke68K_task(_label, _trace));
 }
 
 
 function M68K_singleLine(ascii) {
   ascii = ascii.toUpperCase();
-  const adrs = ASSEMBLER_CONFIG.CPU_CODE_SECTION_BYTES-18;
+  const adrs = MACHINE.codeSectionEnd-18;
   const compiled = asciiToBinary(ascii, adrs); 
   if (!compiled) {
     lastError = "M68K_singleLine failed for " + ascii + ": compilation returned null";
@@ -3245,7 +2891,7 @@ function M68K_singleLine(ascii) {
   let byteCode = new Uint8Array(16);
   let w = 0;
   for (let k = 0; k < 16; k++) {
-    byteCode[w++] = CPU_CODE_SECTION[adrs + k];
+    byteCode[w++] = compiled.tab[k];
   }
   let r = decode_instruction_generated(byteCode, adrs);
   let str = InstructionToString(r.instruction);

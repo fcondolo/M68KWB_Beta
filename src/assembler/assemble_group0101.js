@@ -1,4 +1,5 @@
 ASMBL_INSTRGRP["DBF"] = assemble_group_0101;
+ASMBL_INSTRGRP["DBT"] = assemble_group_0101;
 ASMBL_INSTRGRP["DBRA"] = assemble_group_0101;
 ASMBL_INSTRGRP["DBCC"] = assemble_group_0101;
 ASMBL_INSTRGRP["DBCS"] = assemble_group_0101;
@@ -29,6 +30,8 @@ ASMBL_INSTRGRP["SNE"] = assemble_group_0101_2;
 ASMBL_INSTRGRP["SPL"] = assemble_group_0101_2;
 ASMBL_INSTRGRP["SVC"] = assemble_group_0101_2;
 ASMBL_INSTRGRP["SVS"] = assemble_group_0101_2;
+ASMBL_INSTRGRP["ST"] = assemble_group_0101_2;
+ASMBL_INSTRGRP["SF"] = assemble_group_0101_2;
 
 
 function group_0101_base(_l, w0, _out, _opCode, _canBeLong) {
@@ -76,6 +79,8 @@ function assemble_group_0101(_l, w0, _out) {
             _l.instr = "DBRA";
         case "DBRA":
             return group_0101_base(_l, w0, _out, (0b101<<12) | (1 << 8) | (0b11001 << 3));
+        case "DBT":
+            return group_0101_base(_l, w0, _out, (0b101<<12) | (0b11001 << 3));
         case "DBCC":
         case "DBCS":
         case "DBEQ":
@@ -115,9 +120,11 @@ function assemble_group_0101_2(_l, w0, _out) {
         case "SPL":
         case "SVC":
         case "SVS":
+        case "ST":
+        case "SF":
             let ret = {op : 0, byteData:[]};
             ret.op = (0b101 << 12) | (0b11 << 6);
-            ret.op |= ccToCode(_l.instr.substr(1)) << 8;
+            ret.op |= (_l.instr == "ST" ? 0 : _l.instr == "SF" ? 1 : ccToCode(_l.instr.substr(1))) << 8;
             ret = wireByType03(_l.arg1, ret, _l);
             ret = asmbl_setMode(_l.arg1, ret.op, 3, 3, ret);        
             asmbl_buildArray(ret, _out);

@@ -181,3 +181,13 @@ summary {
   cursor: pointer;
   padding: 2px 0;
 }
+
+/* JavaScript of the FX, while it is traced */
+#jsTracer { font-family: monospace; }
+.jsTracer_title { font-weight: bold; padding: 4px; }
+.jsTracer_source { max-height: 300px; overflow: auto; background-color: #002030; color: #d8cfdb; white-space: pre; position: relative; }
+.jsTracer_number { color: #187ebb; }
+.jsTracer_line { cursor: pointer; }
+.jsTracer_breakpoint { background-color: #802020; }
+.jsTracer_caller { background-color: #305060; }
+.jsTracer_current { background-color: #806000; }

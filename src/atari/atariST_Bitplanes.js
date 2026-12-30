@@ -69,7 +69,8 @@ ST_BITPLANES_CTX = {
 	pal : [],
 	skipStart : 0,
 	skipEnd : 0,
-	bpl : 0
+	bpl : 0,
+	drawing : false	// true while the Timer B routine is executed
 }
 
 function ST_ColConvertSTEto255(_v) {
@@ -145,7 +146,8 @@ function ST_bitplanes_updateValues() {
     ST_BITPLANES_CTX.bpl = ST_bitplanes_getRegs(ST_SCREEN_COUNTER_HI, ST_SCREEN_COUNTER_MID, ST_SCREEN_COUNTER_LOW);	
 }
 
-function ST_bitplanes_update() {
+// Draws the picture. _interrupts: calls the Timer B routine, and is suspended when the program is paused in it
+function* ST_bitplanes_task(_interrupts) {
 	let monitor = document.getElementById("atariMonitorImage");
 	BACKBUF_CTX.imageSmoothingEnabled = false;   
 	BACKBUF_CTX.drawImage(monitor, 0, 0, SIMU_DEFAULT_WIDTH, PAL_VIDEO_LINES_COUNT, 0, 0, SIMU_DEFAULT_WIDTH, PAL_VIDEO_LINES_COUNT);
@@ -241,7 +243,7 @@ function ST_bitplanes_update() {
 		// BEFORE HBL
 		ST_BITPLANES_CTX.bpl += ST_BITPLANES_CTX.skipEnd * 2;	// STE_LINEOFFSET is words
 		ST_bitplanes_adrsToRegs(ST_BITPLANES_CTX.bpl, ST_SCREEN_COUNTER_HI, ST_SCREEN_COUNTER_MID, ST_SCREEN_COUNTER_LOW);
-		if (M68K_HBL_CALLBACK) {
+		if (_interrupts && M68K_HBL_CALLBACK && !DEBUGGER_insideInvoke) {
 			if (
 				(ST_getCustomFromPtr_B(TIMERB_CONTROL) == 8)
 			) {
@@ -251,7 +253,9 @@ function ST_bitplanes_update() {
 					MACHINE.TimerBCounter = 0;
 					MACHINE.enterSuper(M68K_HBL_CALLBACK, null);
 					DEBUGGER_insideInvoke = "HBL Timer B line: " + y;
-					execCPU();
+					ST_BITPLANES_CTX.drawing = true;
+					try { yield* CPU_task(); }
+					finally { ST_BITPLANES_CTX.drawing = false; }
 					MACHINE.forceExitAsm = false;
 				}
 			}

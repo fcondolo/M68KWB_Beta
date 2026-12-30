@@ -116,21 +116,34 @@ function readNextRegister(_paramstr, _ofs, _mustBeRegister, isMovem, _l) {
   return null;
 }
 
-function readNextLabel(_str, _ofs) {
+// Replaces a regular expression in a string, except inside texts between quotes
+function replaceOutsideQuotes(_str, _regExp, _by) {
+  const parts = _str.split(/("[^"]*"|'[^']*')/);
+  for (let i = 0; i < parts.length; i += 2)
+    parts[i] = parts[i].replace(_regExp, _by);
+  return parts.join('');
+}
+
+// Local labels (.label) only exist between two non-local labels: tells if a label can be used by a line
+function isLabelVisible(_label, _line) {
+  if (_label.label[0] != '.') return true;
+  if (!_line || _line.labelScope === undefined) return true; // line not coming from the source, e.g: disassembly
+  return _label.scope === _line.labelScope;
+}
+
+function readNextLabel(_str, _ofs, _line = null) {
   let ret = { index: _ofs, num: NaN };
   let candidate = '';
   let done = false;
   while ((ret.index < _str.length) && (!done)) {
     let c = _str[ret.index++];
     switch (c) {
-      case '-': sign = -1; break;
       case '(':
       case ')':
       case ',':
       case ' ':
       case '\t':
       case '\r':
-      case ',':
       case ';':
       case ':':
         done = true;
@@ -143,7 +156,7 @@ function readNextLabel(_str, _ofs) {
   candidate = candidate.toUpperCase();
   for (let j = 0; j < CODERPARSER_SINGLETON.labels.length; j++) {
     const l = CODERPARSER_SINGLETON.labels[j].label.toUpperCase();
-    if (candidate == l) {
+    if (candidate == l && isLabelVisible(CODERPARSER_SINGLETON.labels[j], _line)) {
       ret.num = j;
       return ret;
     }

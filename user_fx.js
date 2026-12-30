@@ -13,8 +13,10 @@ var user_fx = [
         clickToStart:   Boolean Yes         Will display a "start" dialog box before the fx starts. Useful when sound is needed (as browsers do not allow sound if the user did not click something)
         startPaused:    Boolean Yes         Always nice to have time to place breakpoints before it’s too late. Use the ‘p’ key to unpause.
         zoom:           Integer Yes         Influences the zoom slider if you want to see a bigger rendering for your fx (values in [100..200] range).
-        hasAudio:       Boolean Yes         Set to true if the fx outputs sound (STe only)
+        hasAudio:       Boolean Yes         Set to true if the fx outputs sound. The fx then runs at 50 frames per second. Settings: SOUND_CONFIG in config.js
         xtraInclude:    String  Yes         Include an extra asm file. Used to simulate a library on M68KWB using a fake implementation in a dedicated file
+        config:         Object  Yes         Values of config.js for this FX only, by section, e.g: { ASSEMBLER_CONFIG: { check_branch_size: false }, OCS_CONFIG: { RAMSIZE: 1024*1024 } }
+                                            'defines' and 'overrideIncludes' are added to the ones of config.js
         hide:           Boolean Yes         Does not show the FX in the FX chooser window
     */
 
@@ -165,6 +167,31 @@ var user_fx = [
         js:         'fx/tutorials/tut5_AmigaImage.js'
     },
     {
+        fxName:     "Amiga sprites",
+        platform:   "OCS",
+        rootPath:   "fx/tutorials",
+        source:     "AmigaSprites.asm",
+        asmInit:    "init",
+        asmUpdate:  "update"
+    },
+    {
+        fxName:     "Amiga display modes",
+        platform:   "OCS",
+        rootPath:   "fx/tutorials",
+        source:     "AmigaModes.asm",
+        asmInit:    "init",
+        asmUpdate:  "update"
+    },
+    {
+        fxName:     "Amiga sound",
+        platform:   "OCS",
+        rootPath:   "fx/tutorials",
+        source:     "AmigaSound.asm",
+        asmInit:    "init",
+        asmUpdate:  "update",
+        hasAudio:   true
+    },
+    {
         fxName:     "HAM6 image",
         platform:   "OCS",
         rootPath:   "fx/tutorials",
@@ -241,6 +268,15 @@ var user_fx = [
         source:     "AtariVBL.asm",
         asmInit:    "DEFAULT_ENTRY_POINT",
         asmUpdate:  "DEFAULT_MAIN_LOOP"
+    },
+    {
+        fxName:     "Atari sound",
+        platform:   "STE",
+        rootPath:   "fx/tutorials",
+        source:     "AtariSound.asm",
+        asmInit:    "init",
+        asmUpdate:  "update",
+        hasAudio:   true
     },
     {
         fxName:     "Playground",

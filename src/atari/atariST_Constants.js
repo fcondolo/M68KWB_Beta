@@ -46,4 +46,8 @@ var ATARI_Constants = [
     {name:"SND_FRMENDADRS_MID" ,value: 0xFFFF8910},
     {name:"SND_FRMENDADRS_LOW" ,value: 0xFFFF8912},
     {name:"SND_MODECTRL" ,value: 0xFFFF8920},
+    {name:"SND_MICROWIRE_DATA" ,value: 0xFFFF8922},
+    {name:"SND_MICROWIRE_MASK" ,value: 0xFFFF8924},
+    {name:"PSG_SELECT" ,value: 0xFFFF8800},
+    {name:"PSG_WRITE" ,value: 0xFFFF8802},
 ];

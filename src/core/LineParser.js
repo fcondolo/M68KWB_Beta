@@ -3,6 +3,7 @@ const PARSE_FAIL_ERROR = 1;
 const PARSE_FAIL_REWIND = 2;
 
 var PARSEJSNUMBER_ALLOWDCDATA = false;
+var PARSEJSNUMBER_CODEADDRESS_COUNT = 0; // incremented each time the address of a label of the code section is used to compute a number
 var ALLLINES_FILES = [];
 
 class LineParser {
@@ -31,6 +32,10 @@ class LineParser {
     t.lastFoundNumberIndex = NaN;
     t.IP = NaN;
     t.updateImmunityflag();
+    t.labelScope = undefined; // number of the block of local labels (.label) this line belongs to. See CodeParser.process_labels()
+    t.inMacroBody = false; // between MACRO and ENDM
+    t.inMacroCondition = false; // between MACRO and ENDM, in a conditional block
+    t.includedBy = null; // line of the include directive that loaded this file (null for the main file)
     let shortPath =  _path.split(/[/\\]/).pop();
     shortPath = shortPath.toLowerCase();
     if (!ALLLINES_FILES[shortPath])
@@ -62,6 +67,12 @@ class LineParser {
     ret.IP = t.IP;
     ret.endLabelIndex = t.endLabelIndex;
     ret.isErrorImmune = t.isErrorImmune;
+    ret.includedBy = t.includedBy;
+    ret.labelScope = t.labelScope;
+    ret.inMacroBody = t.inMacroBody;
+    ret.inMacroCondition = t.inMacroCondition;
+    ret.fromMacro = t.fromMacro;
+    ret.macroDepth = t.macroDepth;
     return ret;
   }
 
@@ -109,8 +120,8 @@ class LineParser {
       upperCase = false;
     if (upperCase)
       t.filtered = t.filtered.toUpperCase();
-    t.filtered = t.filtered.replace('(PC)', '');
-    t.filtered = t.filtered.replace('(SP)', '(A7)');
+    if (t.filtered.indexOf('>JS') < 0)
+      t.filtered = replaceOutsideQuotes(t.filtered, /\(SP(?=[),])/gi, '(A7'); // (sp) or (sp,d0.w)
     t.filtered = t.filtered.trim();
   }
 
@@ -213,6 +224,19 @@ class LineParser {
       'ENDIF',5
       ];
     let t = this;
+    // conditional directives not in the above list: only check the first word (e.g: 'IF' could be found inside a text)
+    switch (f.split(/\s/, 1)[0]) {
+      case 'IF':
+      case 'IFC':
+      case 'IFNC':
+      case 'IFGE':
+      case 'IFGT':
+      case 'IFLE':
+      case 'IFLT':
+      case 'SECTION':
+        return true;
+    }
+    if (/^(CODE|DATA|BSS)_(C|F|ANY)\s*(;|$)/.test(f)) return true; // section directive in the first column
     let keyword = -1;
     let klen = 0;
     let foundWord = null;
@@ -370,30 +394,17 @@ class LineParser {
 
   replaceFullWordByValue(_e, _w, _v) {
     let t = this;
-    let watchDog = 0;
-    while (watchDog < 1000) { // loop in case the same constant is used multiple times in a same expression
-      watchDog++;
-      let i = _e.indexOf(_w);
-
-      if (i < 0)
-        return _e;
-  
-      // check characters before
-      if (i > 0) {
-        if (!t.isConstantSeparator(_e[i-1]))
-          return _e;
-      }
-  
-      // check characters after
-      i += _w.length;
-      if (i < _e.length) {
-        if (!t.isConstantSeparator(_e[i]))
-          return _e;
-      }
-  
-      _e =  _e.replace(_w, _v);  
+    if (!_w) return _e;
+    const v = _v.toString();
+    let i = _e.indexOf(_w);
+    while (i >= 0) { // loop in case the same constant is used multiple times in a same expression
+      const end = i + _w.length;
+      const isFullWord = (i == 0 || t.isConstantSeparator(_e[i-1])) && (end >= _e.length || t.isConstantSeparator(_e[end]));
+      if (isFullWord) {
+        _e = _e.substring(0, i) + v + _e.substring(end);
+        i = _e.indexOf(_w, i + v.length);
+      } else i = _e.indexOf(_w, i + 1);
     }
-    console.error("replaceFullWordByValue hit watchdog");
     return _e;
   }
 
@@ -434,7 +445,8 @@ class LineParser {
     exprStr = exprStr.replaceAll('%', '0b');
     exprStr = exprStr.replaceAll('#', ' ');
     exprStr = exprStr.replaceAll('!', '|');
-    if (exprStr[exprStr.length-1] == 'W' && exprStr[exprStr.length-2] == '.') { // handle move.l a0,$70.w
+    exprStr = exprStr.trimEnd();
+    if ((exprStr[exprStr.length-1] == 'W' || exprStr[exprStr.length-1] == 'L') && exprStr[exprStr.length-2] == '.') { // handle move.l a0,$70.w
       exprStr = exprStr.substring(0, exprStr.length-2);
     }
 
@@ -453,6 +465,9 @@ class LineParser {
     if (_tryLabels) {
       // replace any label by its data address
       for (let i = 0; i < CODERPARSER_SINGLETON.labels.length; i++) {
+        if (!isLabelVisible(CODERPARSER_SINGLETON.labels[i], t))
+          continue;
+        const beforeLabel = exprStr;
         if (CODERPARSER_SINGLETON.labels[i].dcData != null) {
           exprStr = t.replaceFullWordByValue(exprStr, CODERPARSER_SINGLETON.labels[i].label, CODERPARSER_SINGLETON.labels[i].dcData.toString());
           exprStr = t.replaceFullWordByValue(exprStr, CODERPARSER_SINGLETON.labels[i].label.toUpperCase(), CODERPARSER_SINGLETON.labels[i].dcData.toString());
@@ -464,6 +479,8 @@ class LineParser {
             exprStr = t.replaceFullWordByValue(exprStr, CODERPARSER_SINGLETON.labels[i].label.toUpperCase(), csstr);
           }
         }
+        if (exprStr != beforeLabel && (CODERPARSER_SINGLETON.labels[i].inCode || CODERPARSER_SINGLETON.labels[i].dcData == null))
+          PARSEJSNUMBER_CODEADDRESS_COUNT++;
       }
     }
 
@@ -902,533 +919,6 @@ class LineParser {
     if (_d >= -32768 && _d <= 32767) return 16;
     return 32;
   }
-
-  getArgAdrsSize(_a) {
-    if (!_a ||  _a == 0) {
-        this.warn("getArgAdrsSize: null adrress");
-        return 0;
-    }
-    if (_a < 0) {
-        this.warn("getArgAdrsSize: adrress is negative");
-        return 0;
-    }
-    if (_a < 65536) return 16;
-    return 32;
-  }
-
-  checkCycleValue(_v) {
-    if (_v < 0) {
-        this.warn("unsupported case, bug in cycles tables");
-        return 0;
-    }
-    return _v;
-  }
-
-  getArgCycles(
-    _a, 
-    reg_data,               // Dn
-    reg_adrs,               // An
-    indirect,               // (A)
-    indirect_postIncr,      // (A)+
-    indirect_predecr,       // -(A)
-    indirect_disp1,         // $(A)
-    indirect_disp2,         // I(A)
-    adrs_w,                 // .W
-    adrs_l,                 // .L
-    pcrel_1,                // $(P)
-    pcrel_2,                // I(P)
-    immediate               // #
-    ) {
-    let t = this;
-    switch(_a.type) {
-        case 'reg':
-            if (_a.tab == regs.d) return t.checkCycleValue(reg_data);
-            if (_a.tab == regs.a) return t.checkCycleValue(reg_adrs);
-            t.warn("can't compute cycles: wrong register type");
-        break;
-        case 'ind':
-            if (_a.predecrement) return t.checkCycleValue(indirect_predecr);
-            if (_a.postincrement) return t.checkCycleValue(indirect_postIncr);
-            if (_a.disp) {
-                if (_a.indReg) return t.checkCycleValue(indirect_disp2);
-                return t.checkCycleValue(indirect_disp1);
-            }
-            return t.checkCycleValue(indirect);
-        case 'labl': {
-            if (!isNaN(_a.isLabelIndex)) { // label (memory address)
-                const l = CODERPARSER_SINGLETON.labels[_a.isLabelIndex];
-                let adrs = l.dcData;
-                if (adrs == null) { // no data: it's a code label
-                    adrs = l.codeSectionOfs;
-                }
-                if (t.getArgAdrsSize(_a.value) < 32) return t.checkCycleValue(adrs_w);
-                return t.checkCycleValue(adrs_l);
-            }
-            t.warn("can't compute cycles: label has no address");
-        }            
-        case 'adrs':
-            if (t.getArgAdrsSize(_a.value) < 32) return t.checkCycleValue(adrs_w);
-            return t.checkCycleValue(adrs_l);
-        case 'imm': return t.checkCycleValue(immediate);
-        default:
-          t.warn("can't compute cycles: unhandled addressing type");
-        return 0;
-    }
-    return 0;
-  }
-
-  isDReg(_a) {
-    return ((_a.type == 'reg') && (_a.tab == regs.d));
-  }
-
-  isAReg(_a) {
-    return ((_a.type == 'reg') && (_a.tab == regs.a));
-  }
-
-  updateShiftCycles(c) {
-    let t = this;
-    if (c < 0) {
-      c = 1;
-      if (t.arg1.type == 'imm') c = t.arg1.value;  
-    }
-    c--;
-    c *= 2;            
-    if (t.instrSize == 4) c += 4;
-    if (t.arg2) // e.g. lsl.w #3,d0
-      t.cycles = t.getArgCycles(t.arg2,  8+c,-1, 12+c, 12+c, 16+c, 16+c, 20+c, 16+c, 20+c, -1, -1,-1);
-    else /// e.g lsl.w (a0)
-      t.cycles = t.getArgCycles(t.arg1,  8+c,-1, 12+c, 12+c, 16+c, 16+c, 20+c, 16+c, 20+c, -1, -1,-1);
-    // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-    // asl.w #1,*             8   -1   12   12   16   16   20   16   20
-  }
-
-  SetInstrCycles() {
-    let t = this;
-    let cycles = 0;
-    switch (t.instr) {
-        case 'ADD':
-        case 'ADDI':
-        case 'ADDA': {
-            if (t.instrSize < 4) {
-              if (t.isDReg(t.arg2))       { cycles = t.getArgCycles(t.arg1,  4,  4,  8,  8, 12, 12, 16, 12, 16, 12, 16,  8); break; }
-              if (t.isDReg(t.arg1))       { cycles = t.getArgCycles(t.arg2,  4,  8, 12, 12, 16, 16, 20, 16, 20, -1, -1, -1); break; }
-              if (t.isAReg(t.arg2))       { cycles = t.getArgCycles(t.arg1,  8,  8, 12, 12, 16, 16, 20, 16, 20, 16, 20, 12); break; }
-              if (t.arg1.type == 'imm')   { cycles = t.getArgCycles(t.arg2,  8,  8, 16, 16, 20, 20, 24, 20, 24, -1, -1, -1); break; }
-              // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-              // add.w *,d0             4    4    8    8   12   12   16   12   16   12   16    8
-              // add.w d0,*             4    8   12   12   16   16   20   16   20
-              // adda.w *,a1            8    8   12   12   16   16   20   16   20   16   20   12
-              // add.w #1,*             8    8   16   16   20   20   24   20   24
-            } else {
-              if (t.isDReg(t.arg2))       { cycles = t.getArgCycles(t.arg1,  8,  8, 16, 16, 20, 20, 24, 20, 24, 20, 24, 16); break; }
-              if (t.isDReg(t.arg1))       { cycles = t.getArgCycles(t.arg2,  8,  8, 20, 20, 24, 24, 28, 24, 28, -1, -1, -1); break; }
-              if (t.isAReg(t.arg2))       { cycles = t.getArgCycles(t.arg1,  8,  8, 16, 16, 20, 20, 24, 20, 24, 20, 24, 16); break; }
-              if (t.arg1.type == 'imm')   { cycles = t.getArgCycles(t.arg2, 16, 16, 28, 28, 32, 32, 36, 32, 36, -1, -1, -1); break; }
-              // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-              // add.l *,d0             8    8   16   16   20   20   24   20   24   20   24   16
-              // add.l d0,*             8    8   20   20   24   24   28   24   28
-              // adda.l *,a1            8    8   16   16   20   20   24   20   24   20   24   16
-              // add.l #1,*            16    16  28   28   32   32   36   32   36
-            }
-        }
-        break;
-        case 'ADDQ':
-          if (t.instrSize < 4)      { cycles = t.getArgCycles(t.arg2,  4,  8, 12, 12, 16, 16, 20, 16, 20, -1, -1, -1); break; }
-          else                      { cycles = t.getArgCycles(t.arg2,  8,  8, 20, 20, 24, 24, 28, 24, 28, -1, -1, -1); break; }
-          // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-          // addq.w #1,*            4    8   12   12   16   16   20   16   20
-          // addq.l #1,*            8    8   20   20   24   24   28   24   28
-        case 'ADDX':
-          if (t.instrSize < 4)      { cycles = t.getArgCycles(t.arg1,  4, -1, -1, -1, 20, -1, -1, -1, -1, -1, -1, -1); break; }
-          else                      { cycles = t.getArgCycles(t.arg1,  8, -1, -1, -1, 32, -1, -1, -1, -1, -1, -1, -1); break; }
-          // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-          // addx.w *,*             4                  20
-          // addx.l *,*             8                  32
-        case 'AND':
-        case 'ANDI':
-          if (t.instrSize < 4) {
-            if (t.isDReg(t.arg2))     { cycles = t.getArgCycles(t.arg1,  4, -1,  8,  8, 12, 12, 16, 12, 16, 12, 16,  8); break; }
-            if (t.isDReg(t.arg1))     { cycles = t.getArgCycles(t.arg2,  4, -1, 12, 12, 16, 16, 20, 16, 20, -1, -1, -1); break; }
-            if (t.arg1.type == 'imm') { cycles = t.getArgCycles(t.arg2,  8, -1, 16, 16, 20, 20, 24, 20, 24, -1, -1, -1); break; }
-            // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-            // and.w *,d0             4   -1   8    8   12   12   16   12   16   12   16    8
-            // and.w d0,*             4   -1  12   12   16   16   20   16   20
-            // and.w #1,*             8   -1  16   16   20   20   24   20   24
-          } else { 
-            if (t.isDReg(t.arg2))     { cycles = t.getArgCycles(t.arg1,  8, -1, 16, 16, 20, 20, 24, 20, 24, 20, 24, 16); break; }
-            if (t.isDReg(t.arg1))     { cycles = t.getArgCycles(t.arg2,  8, -1, 20, 20, 24, 24, 28, 24, 28, -1, -1, -1); break; }
-            if (t.arg1.type == 'imm') { cycles = t.getArgCycles(t.arg2,  16,-1, 28, 28, 32, 32, 36, 32, 36, -1, -1, -1); break; }
-            // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-            // and.l *,d0             8   -1   16   16   20   20   24   20   24   20   24   16
-            // and.l d0,*             8   -1   20   20   24   24   28   24   28
-            // and.l #1,*            16   -1   28   28   32   32   36   32   36
-          }
-        break;
-        case 'CLR':
-          if (t.instrSize < 4)      { cycles = t.getArgCycles(t.arg1,  4, -1, 12, 12, 16, 16, 20, 16, 20, -1, -1, -1); break; }
-          else                      { cycles = t.getArgCycles(t.arg1,  8, -1, 20, 20, 24, 24, 28, 24, 28, -1, -1, -1); break; }
-          // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-          // clr.w *                4   -1   12   12   16   16   20   16   20
-          // clr.l *                8   -1   20   20   24   24   28   24   28
-          case 'CMP':
-          case 'CMPA':
-          case 'CMPI': {
-          if (t.instrSize < 4) {
-            if (t.isDReg(t.arg2))     { cycles = t.getArgCycles(t.arg1,  4,  4,   8,  8, 12, 12, 16, 12, 16, 12, 16,  8); break; }
-            if (t.isAReg(t.arg2))     { cycles = t.getArgCycles(t.arg1,  8,  8,  12, 12, 16, 16, 20, 16, 20, 16, 20, 12); break; }
-            if (t.arg1.type == 'imm') { cycles = t.getArgCycles(t.arg2,  8,  12, 12, 12, 16, 16, 20, 16, 20, -1, -1, -1); break; }
-            // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-            // cmp.w *,d0             4    4    8    8   12   12   16   12   16   12   16    8
-            // cmpa.w *,a1            8    8   12   12   16   16   20   16   20   16   20   12
-            // cmp.w #1,*             8    12  12   12   16   16   20   16   20
-          } else { 
-            if (t.isDReg(t.arg2))     { cycles = t.getArgCycles(t.arg1,  8,  8, 16, 16, 20, 20, 24, 20, 24, 20, 24, 16); break; }
-            if (t.isAReg(t.arg2))     { cycles = t.getArgCycles(t.arg1,  8,  8, 16, 16, 20, 20, 24, 20, 24, 20, 24, 16); break; }
-            if (t.arg1.type == 'imm') { cycles = t.getArgCycles(t.arg2,  16, 16,20, 20, 24, 24, 28, 24, 28, -1, -1, -1); break; }
-            // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-            // cmp.l *,d0             8    8   16   16   20   20   24   20   24   20   24   16
-            // cmpa.l *,a1            8    8   16   16   20   20   24   20   24   20   24   16
-            // cmp.l #1,*            16    16  20   20   24   24   28   24   28
-          }
-        }
-        break;
-        case 'EOR':
-        case 'EORI':
-        if (t.instrSize < 4) {
-          if (t.isDReg(t.arg1))     { cycles = t.getArgCycles(t.arg2,  4, -1, 12, 12, 16, 16, 20, 16, 20, -1, -1, -1); break; }
-          if (t.arg1.type == 'imm') { cycles = t.getArgCycles(t.arg2,  8, -1, 16, 16, 20, 20, 24, 20, 24, -1, -1, -1); break; }
-          // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-          // eor.w d0,*             4   -1   12   12   16   16   20   16   20
-          // eor.w #1,*             8   -1   16   16   20   20   24   20   24
-        } else { 
-          if (t.isDReg(t.arg1))     { cycles = t.getArgCycles(t.arg2,  8, -1, 20, 20, 24, 24, 28, 24, 28, -1, -1, -1); break; }
-          if (t.arg1.type == 'imm') { cycles = t.getArgCycles(t.arg2,  16,-1, 28, 28, 32, 32, 36, 32, 36, -1, -1, -1); break; }
-          // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-          // eor.l d0,*             8   -1   20   20   24   24   28   24   28
-          // eor.l #1,*            16   -1   28   28   32   32   36   32   36
-        }
-      break;
-      case 'MOVE':
-      case 'MOVEA': {
-        if (t.instrSize < 4) {
-          if (t.isDReg(t.arg2))     { cycles = t.getArgCycles(t.arg1,  4,  4,  8,  8, 12, 12, 16, 12, 16, 12, 16,  8); break; }
-          if (t.isAReg(t.arg2))     { cycles = t.getArgCycles(t.arg1,  4,  4,  8,  8, 12, 12, 16, 12, 16, 12, 16,  8); break; }
-          if (t.arg2.type == 'ind') {
-            if (!t.arg2.disp)       { cycles = t.getArgCycles(t.arg1,  8,  8, 12, 12, 16, 16, 20, 16, 20, 16, 20, 12); break; }
-            else {
-              if (t.arg2.indReg)    { cycles = t.getArgCycles(t.arg1,  16,16, 20, 20, 24, 24, 28, 24, 28, 24, 28, 20); break; }
-              else                  { cycles = t.getArgCycles(t.arg1,  12,12, 16, 16, 20, 20, 24, 20, 24, 20, 24, 16); break; }
-            }
-          }
-          if (t.arg2.type == 'adrs') {
-            if (t.getArgAdrsSize(t.arg2.value) < 32)
-                                    { cycles = t.getArgCycles(t.arg1,  12,12, 16, 16, 20, 20, 24, 20, 24, 20, 24, 16); break; }
-            else
-                                    { cycles = t.getArgCycles(t.arg1,  16,16, 20, 20, 24, 24, 28, 24, 28, 24, 28, 20); break; }
-          }
-          if (t.arg2.type == 'labl') {
-            if (!isNaN(t.arg2.isLabelIndex)) { // label (memory address)
-              const l = CODERPARSER_SINGLETON.labels[t.arg2.isLabelIndex];
-              let adrs = l.dcData;
-              if (adrs == null) { // no data: it's a code label
-                  adrs = l.codeSectionOfs;
-              }
-              if (t.getArgAdrsSize(adrs) < 32)
-                { cycles = t.getArgCycles(t.arg1,  12,12, 16, 16, 20, 20, 24, 20, 24, 20, 24, 16); break; }
-              else
-                { cycles = t.getArgCycles(t.arg1,  16,16, 20, 20, 24, 24, 28, 24, 28, 24, 28, 20); break; }
-            }
-          }
-          // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-          // move.w *,d0            4    4    8    8   12   12   16   12   16   12   16    8
-          // move.w *,a1            4    4    8    8   12   12   16   12   16   12   16    8
-          // move.w *,-(a1)+        8    8   12   12   16   16   20   16   20   16   20   12
-          // move.w *,24(a1)       12   12   16   16   20   20   24   20   24   20   24   16
-          // move.w *,20(a1,d0.w)  16   16   20   20   24   24   28   24   28   24   28   20
-          // move.w *,$200.w       12   12   16   16   20   20   24   20   24   20   24   16
-          // move.w *,scratchpad   16   16   20   20   24   24   28   24   28   24   28   20
-        } else { 
-          if (t.isDReg(t.arg2))     { cycles = t.getArgCycles(t.arg1,  4,  4, 12, 12, 16, 16, 20, 16, 20, 16, 20, 12); break; }
-          if (t.isAReg(t.arg2))     { cycles = t.getArgCycles(t.arg1,  4,  4, 12, 12, 16, 16, 20, 16, 20, 16, 20, 12); break; }
-          if (t.arg2.type == 'ind') {
-            if (!t.arg2.disp)       { cycles = t.getArgCycles(t.arg1,  12, 12, 20, 20, 24, 24, 28, 24, 28, 24, 28, 20); break; }
-            else {
-              if (t.arg2.indReg)    { cycles = t.getArgCycles(t.arg1,  20,20, 28, 28, 32, 32, 36, 32, 36, 32, 36, 28); break; }
-              else                  { cycles = t.getArgCycles(t.arg1,  16,16, 24, 24, 28, 28, 32, 28, 32, 28, 32, 24); break; }
-            }
-          }
-          if (t.arg2.type == 'adrs') {
-            if (t.getArgAdrsSize(t.arg2.value) < 32)
-                                    { cycles = t.getArgCycles(t.arg1,  20,20, 28, 28, 32, 32, 36, 32, 36, 32, 36, 28); break; }
-            else
-                                    { cycles = t.getArgCycles(t.arg1,  20,20, 28, 28, 32, 32, 36, 32, 36, 32, 36, 28); break; }
-          }
-          if (t.arg2.type == 'labl') {
-            if (!isNaN(t.arg2.isLabelIndex)) { // label (memory address)
-              const l = CODERPARSER_SINGLETON.labels[t.arg2.isLabelIndex];
-              let adrs = l.dcData;
-              if (adrs == null) { // no data: it's a code label
-                  adrs = l.codeSectionOfs;
-              }
-              if (t.getArgAdrsSize(adrs) < 32)
-                { cycles = t.getArgCycles(t.arg1,  20,20, 28, 28, 32, 32, 36, 32, 36, 32, 36, 28); break; }
-              else
-                { cycles = t.getArgCycles(t.arg1,  20,20, 28, 28, 32, 32, 36, 32, 36, 32, 36, 28); break; }
-            }
-          }
-          // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-          // move.l *,d0            4    4   12   12   16   16   20   16   20   16   20   12
-          // move.l *,a1            4    4   12   12   16   16   20   16   20   16   20   12
-          // move.l *,-(a1)+       12   12   20   20   24   24   28   24   28   24   28   20
-          // move.l *,24(a1)       16   16   24   24   28   28   32   28   32   28   32   24
-          // move.l *,20(a1,d0.l)  20   20   28   28   32   32   36   32   36   32   36   28
-          // move.l *,$200.l       20   20   28   28   32   32   36   32   36   32   36   28
-          // move.l *,scratchpad   20   20   28   28   32   32   36   32   36   32   36   28
-        }
-      }
-      break;
-      
-      case "MOVEM": {
-        if (l.arg1.movem && l.arg1.movem.length > 0) { // regs to mem
-          let n = l.arg1.movem.length;
-          if (t.instrSize < 4) {
-          cycles = t.getArgCycles(t.arg2,  -1,  -1, 8+4*n, -1, 8+4*n, 12+4*n, 14+4*n, 12+4*n, 16+4*n, -1, -1, -1);
-            break;
-          } else {
-            cycles = t.getArgCycles(t.arg2,  -1,-1, 8+8*n, -1, 8+8*n, 12+8*n, 14+8*n, 12+8*n, 16+8*n, -1, -1, -1);
-            break;
-          }
-        } else { // mem to regs
-          let n = l.arg2.movem.length;
-          if (t.instrSize < 4) {
-            cycles = t.getArgCycles(t.arg1,  -1,-1, 12+4*n, -1, 12+4*n, 16+4*n, 18+4*n, 16+4*n, 20+4*n, -1, -1, -1);
-            break;
-          } else {
-            cycles = t.getArgCycles(t.arg1,  -1,-1, 12+8*n, -1, 12+8*n, 16+8*n, 18+8*n, 16+8*n, 20+8*n, -1, -1, -1);
-            break;            
-          }
-        }
-      }
-      break;
-      case 'MOVEP':
-        if (t.instrSize < 4) cycles = 16;
-        else cycles = 24;
-      break;
-
-      case 'NEG':
-      case 'NEGX':
-        if (t.instrSize < 4) {
-          cycles = t.getArgCycles(t.arg1,  4, -1, 12, 12, 16, 16, 20, 16, 20, -1, -1, -1);
-          // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-          // neg.w *                4   -1   12   12   16   16   20   16   20
-          // negx.w *               4   -1   12   12   16   16   20   16   20
-        } else { 
-          cycles = t.getArgCycles(t.arg1,  8, -1, 20, 20, 24, 24, 28, 24, 28, -1, -1, -1);
-          // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-          // neg.l *                8   -1   20   20   24   24   28   24   28
-          // negx.l *               8   -1   20   20   24   24   28   24   28
-                  }
-      break;
-
-      case 'NOT':
-        if (t.instrSize < 4) {
-          cycles = t.getArgCycles(t.arg1,  4, -1, 12, 12, 16, 16, 20, 16, 20, -1, -1, -1);
-          // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-          // not.w *                4   -1   12   12   16   16   20   16   20
-        } else { 
-          cycles = t.getArgCycles(t.arg1,  8, -1, 20, 20, 24, 24, 28, 24, 28, -1, -1, -1);
-          // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-          // not.l *                8   -1   20   20   24   24   28   24   28
-        }
-      break;
-
-      case 'OR':
-      case 'ORI':
-          if (t.instrSize < 4) {
-            if (t.isDReg(t.arg2))     { cycles = t.getArgCycles(t.arg1,  4, -1,  8,  8, 12, 12, 16, 12, 16, 12, 16,  8); break; }
-            if (t.isDReg(t.arg1))     { cycles = t.getArgCycles(t.arg2,  4, -1, 12, 12, 16, 16, 20, 16, 20, -1, -1, -1); break; }
-            if (t.arg1.type == 'imm') { cycles = t.getArgCycles(t.arg2,  8, -1, 16, 16, 20, 20, 24, 20, 24, -1, -1, -1); break; }
-            // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-            // or.w *,d0              4   -1   8    8   12   12   16   12   16   12   16    8
-            // or.w d0,*              4   -1   12   12   16   16   20   16   20
-            // or.w #1,*              8   -1   16   16   20   20   24   20   24
-          } else { 
-            if (t.isDReg(t.arg2))     { cycles = t.getArgCycles(t.arg1,  8, -1, 16, 16, 20, 20, 24, 20, 24, 20, 24, 16); break; }
-            if (t.isDReg(t.arg1))     { cycles = t.getArgCycles(t.arg2,  8, -1, 20, 20, 24, 24, 28, 24, 28, -1, -1, -1); break; }
-            if (t.arg1.type == 'imm') { cycles = t.getArgCycles(t.arg2,  16,-1, 28, 28, 32, 32, 36, 32, 36, -1, -1, -1); break; }
-            // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-            // or.l *,d0              8   -1   16   16   20   20   24   20   24   20   24   16
-            // or.l d0,*              8   -1   20   20   24   24   28   24   28
-            // or.l #1,*             16   -1   28   28   32   32   36   32   36
-          }        
-        break;
-
-        case 'SUB':
-        case 'SUBI':
-        case 'SUBA':
-            if (t.instrSize < 4) {
-              if (t.isDReg(t.arg2))       { cycles = t.getArgCycles(t.arg1,  4,  4,  8,  8, 12, 12, 16, 12, 16, 12, 16,  8); break; }
-              if (t.isDReg(t.arg1))       { cycles = t.getArgCycles(t.arg2,  4,  8, 12, 12, 16, 16, 20, 16, 20, -1, -1, -1); break; }
-              if (t.isAReg(t.arg2))       { cycles = t.getArgCycles(t.arg1,  8,  8, 12, 12, 16, 16, 20, 16, 20, 16, 20, 12); break; }
-              if (t.arg1.type == 'imm')   { cycles = t.getArgCycles(t.arg2,  8,  8, 16, 16, 20, 20, 24, 20, 24, -1, -1, -1); break; }
-              // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-              // sub.w *,d0             4    4    8    8   12   12   16   12   16   12   16    8
-              // sub.w d0,*             4    8   12   12   16   16   20   16   20
-              // suba.w *,a1            8    8   12   12   16   16   20   16   20   16   20   12
-              // sub.w #1,*             8    8   16   16   20   20   24   20   24
-              
-            } else {
-              if (t.isDReg(t.arg2))       { cycles = t.getArgCycles(t.arg1,  8,  8, 16, 16, 20, 20, 24, 20, 24, 20, 24, 16); break; }
-              if (t.isDReg(t.arg1))       { cycles = t.getArgCycles(t.arg2,  8,  8, 20, 20, 24, 24, 28, 24, 28, -1, -1, -1); break; }
-              if (t.isAReg(t.arg2))       { cycles = t.getArgCycles(t.arg1,  8,  8, 16, 16, 20, 20, 24, 20, 24, 20, 24, 16); break; }
-              if (t.arg1.type == 'imm')   { cycles = t.getArgCycles(t.arg2, 16, 16, 28, 28, 32, 32, 36, 32, 36, -1, -1, -1); break; }
-              // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-              // sub.l *,d0             8    8   16   16   20   20   24   20   24   20   24   16
-              // sub.l d0,*             8    8   20   20   24   24   28   24   28
-              // suba.l *,a1            8    8   16   16   20   20   24   20   24   20   24   16
-              // sub.l #1,*            16    16  28   28   32   32   36   32   36                          }
-            }
-        break;
-        case 'SUBQ':
-          if (t.instrSize < 4)      { cycles = t.getArgCycles(t.arg2,  4,  8, 12, 12, 16, 16, 20, 16, 20, -1, -1, -1); break; }
-          else                      { cycles = t.getArgCycles(t.arg2,  8,  8, 20, 20, 24, 24, 28, 24, 28, -1, -1, -1); break; }
-          // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-          // subq.w #1,*            4    8   12   12   16   16   20   16   20
-          // subq.l #1,*            8    8   20   20   24   24   28   24   28
-        case 'SUBX':
-          if (t.instrSize < 4)      { cycles = t.getArgCycles(t.arg1,  4, -1, -1, -1, 20, -1, -1, -1, -1, -1, -1, -1); break; }
-          else                      { cycles = t.getArgCycles(t.arg1,  8, -1, -1, -1, 32, -1, -1, -1, -1, -1, -1, -1); break; }
-          // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-          // subx.w *,*             4                  20
-          // subx.l *,*             8                  32
-        
-          case 'TST':
-            if (t.instrSize < 4)      { cycles = t.getArgCycles(t.arg1,  4, -1,  8,  8, 12, 12, 16, 12, 16, -1, -1, -1); break; }
-            else                      { cycles = t.getArgCycles(t.arg1,  4, -1, 12, 12, 16, 16, 20, 16, 20, -1, -1, -1); break; }
-            // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-            // tst.w *                4   -1    8    8   12   12   16   12   16
-            // tst.l *                4   -1   12   12   16   16   20   16   20
-
-          case 'BCHG':
-            if (t.isDReg(t.arg1))       { cycles = t.getArgCycles(t.arg2,  8, -1, 12, 12, 16, 16, 20, 16, 20, -1, -1, -1); break; }
-            if (t.arg1.type == 'imm')   { cycles = t.getArgCycles(t.arg2,  12,-1, 16, 16, 20, 20, 24, 20, 24, -1, -1, -1); break; }
-            // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-            // bchg d0,*              8    -1  12   12   16   16   20   16   20
-            // bchg #1,*             12    -1  16   16   20   20   24   20   24
-          break;
-          
-          case 'BSET':
-            if (t.isDReg(t.arg1))       { cycles = t.getArgCycles(t.arg2,  8, -1, 12, 12, 16, 16, 20, 16, 20, -1, -1, -1); break; }
-            if (t.arg1.type == 'imm')   { cycles = t.getArgCycles(t.arg2,  12,-1, 16, 16, 20, 20, 24, 20, 24, -1, -1, -1); break; }
-            // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-            // bset d0,*              8   -1   12   12   16   16   20   16   20
-            // bset #1,*             12   -1   16   16   20   20   24   20   24
-          break;
-
-          case 'BCLR':
-            if (t.isDReg(t.arg1))       { cycles = t.getArgCycles(t.arg2,  8, -1, 12, 12, 16, 16, 20, 16, 20, -1, -1, -1); break; }
-            if (t.arg1.type == 'imm')   { cycles = t.getArgCycles(t.arg2,  12,-1, 16, 16, 20, 20, 24, 20, 24, -1, -1, -1); break; }
-            // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-            // bclr d0,*              8   -1   12   12   16   16   20   16   20
-            // bclr #1,*             12   -1   16   16   20   20   24   20   24
-          break;
-
-          case 'BTST':
-            if (t.isDReg(t.arg1))       { cycles = t.getArgCycles(t.arg2,  8, -1,  8,  8, 12, 12, 16, 12, 16, -1, -1, -1); break; }
-            if (t.arg1.type == 'imm')   { cycles = t.getArgCycles(t.arg2,  12,-1, 12, 12, 16, 16, 20, 16, 20, -1, -1, -1); break; }
-            // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-            // btst d0,*              8   -1    8    8   12   12   16   12   16
-            // btst #1,*             12   -1   12   12   16   16   20   16   20
-          break;
-
-          case 'LEA':
-            cycles = t.getArgCycles(t.arg1,  -1,-1,  4, -1, -1,  8, 16,  8, 12,  8, 16, -1);
-            // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-            // lea *,a1              -1   -1   4    -1   -1    8   16    8   12    8   16
-          break;
-
-          case 'PEA':
-            cycles = t.getArgCycles(t.arg1,  -1,-1, 12, -1, -1, 16, 24, 16, 20, 16, 24, -1);
-            // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-            // pea *                 -1   -1  12    -1   -1   16   24   16   20   16   24
-          break;
-
-          case 'JMP':
-            cycles = t.getArgCycles(t.arg1,  -1,-1,  8, -1, -1, 12, 16, 12, 12, 12, -1,-1);
-            // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-            // jmp                   -1   -1    8   -1   -1   12   16   12   12   12   -1  -1
-          break;
-
-          case 'JSR':
-            cycles = t.getArgCycles(t.arg1,  -1,-1,  16, -1, -1, 20, 24, 20, 20, 20, -1,-1);
-            // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-            // jsr                             16             20   24   20   20   20
-          break;
-
-          case 'ST':
-            cycles = t.getArgCycles(t.arg1,  8,-1, 12, 12, 16, 16, 20, 16, 20, -1, -1,-1);
-            // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-            // st *                   8   -1   12   12   16   16   20   16   20
-          break;
-
-          case 'TAS':
-            cycles = t.getArgCycles(t.arg1,  4,-1, 16, 16, 20, 20, 24, 20, 24, -1, -1,-1);
-            // Name                : Dn   An  (A)  (A)+ -(A) $(A) I(A)  .W   .L  $(P) I(P)  #
-            // tas *                  4   -1   16   16   20   20   24   20   24
-          break;
-
-          case 'ASL':
-          case 'ASR':
-          case 'LSL':
-          case 'LSR':
-          case 'ROL':
-          case 'ROR':
-          case 'ROXL':
-          case 'ROXR':
-            t.updateShiftCycles(-1);
-            cycles = t.cycles;
-          break;
-
-          case 'SWAP':
-          case 'EXT':
-          case 'NOP':
-          case 'MOVEQ':
-              cycles = 4;
-          break;
-      
-          case 'EXG': cycles = 8; break;
-          case 'BRA': 
-          case 'BHI':
-          case 'BLS':
-          case 'BCS':
-          case 'BCC':
-          case 'BNE':
-          case 'BEQ':
-          case 'BVC':
-          case 'BVS':
-          case 'BPL':
-          case 'BMI':
-          case 'BGE':
-          case 'BLT':
-          case 'BGT':
-          case 'BLE':
-              cycles = 12;
-          break;
-          case 'RTS': cycles = 16; break;    
-          case 'BSR':
-          case 'RTE':
-              cycles = 20;
-          break;    
-          case 'TRAP': cycles = 36; break;
-          case 'ILLEGAL':
-            if (t.jsString) t.cycles = 0;
-            cycles = 36;
-          break;
-        } // end of switch
-
-    if (cycles > 0) t.cycles = cycles;
-}  
-  
 }
 
   function eval_ifeq(ln) {
@@ -1470,10 +960,47 @@ class LineParser {
   }
 
   function eval_ifnc(ln) {
-    const v1 = ln.readNextWord();
-    const v2 = ln.readNextWord();
-    if (v1 != v2) contitionCode = 1; else contitionCode = 2;
-    return contitionCode;
+    return compareTexts(ln) ? 2 : 1;
+  }
+
+  function eval_ifc(ln) {
+    return compareTexts(ln) ? 1 : 2;
+  }
+
+  // IFC and IFNC: "text1","text2". Quotes are optional
+  function compareTexts(ln) {
+    const rest = ln.filtered.substring(ln.ofs).trim();
+    let texts = splitArguments(rest, true);
+    if (texts.length < 2) texts = rest.split(/\s+/);
+    const clean = v => { v = (v || '').trim(); return v.length > 1 && (v[0] == '"' || v[0] == "'") && v[v.length - 1] == v[0] ? v.slice(1, -1) : v; };
+    return clean(texts[0]) == clean(texts[1]);
+  }
+
+  // Separates arguments, except inside quotes, parentheses and <>. Without _allowSpaces, stops at the first space that does not follow a comma
+  function splitArguments(_str, _allowSpaces = false) {
+    const ret = [];
+    let arg = '', quote = null, depth = 0;
+    for (let i = 0; i < _str.length; i++) {
+      const c = _str[i];
+      if (quote) {
+        if (c == quote) quote = null;
+        if (quote || c != '>') arg += c;
+        continue;
+      }
+      if (c == '"' || c == "'") quote = c;
+      else if (c == '<' && arg.trim() == '') { quote = '>'; continue; } // <text, with a comma>
+      else if (c == '(') depth++;
+      else if (c == ')') depth--;
+      else if (c == ',' && depth <= 0) { ret.push(arg.trim()); arg = ''; continue; }
+      else if (isSpace(c) && !_allowSpaces && depth <= 0) {
+        if (arg == '') continue;
+        if (_str.substring(i).trim()[0] == ',') continue;
+        break;
+      }
+      arg += c;
+    }
+    if (arg.trim() != '' || ret.length) ret.push(arg.trim());
+    return ret;
   }
 
   function eval_ifge(ln) {

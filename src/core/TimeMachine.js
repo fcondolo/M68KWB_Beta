@@ -1,5 +1,9 @@
 var TIME_MACHINE = null;
 
+// Remembers the last instructions executed, so that they can be undone and redone.
+// Before each instruction, the registers are saved. During the instruction (and the JavaScript that follows it),
+// the previous value of each piece of memory written by setRAMValue() is saved.
+// What the blitter writes, and the hardware registers, are not remembered.
 class M68K_TimeMachine {
     constructor(
     ) {
@@ -14,172 +18,137 @@ class M68K_TimeMachine {
             return;
         }
 
-        t.len               = ASSEMBLER_CONFIG.time_machine;
-        t.entries           = new Array(t.len);
+        t.len               = Math.max(2, Math.floor(ASSEMBLER_CONFIG.time_machine));
+        t.regsSize          = 23;
+        t.regs              = new Uint32Array(t.len * t.regsSize); // registers before each instruction
+        t.writes            = new Array(t.len);                    // memory written by each instruction: address, size, value, address, size, value...
+        t.presentRegs       = new Uint32Array(t.regsSize);
+        t.maxWrites         = 3 * 4096; // per instruction, JavaScript included. Above that, the past is forgotten
         t.paused            = false;
-        t.nextWriteIndex    = 0;
-        t.curReplayIndex    = 0;
-        t.entryType_CPU     = 1;
-        t.entryType_MEM     = 2;
+        t.travelling        = false;
+        t.clear();
         TIME_MACHINE        = t;
     }
 
-    saveRegs(e) {
-        e[0] = regs.d[0];
-        e[1] = regs.d[1];
-        e[2] = regs.d[2];
-        e[3] = regs.d[3];
-        e[4] = regs.d[4];
-        e[5] = regs.d[5];
-        e[6] = regs.d[6];
-        e[7] = regs.d[7];
-        e[8] = regs.a[0];
-        e[9] = regs.a[1];
-        e[10] = regs.a[2];
-        e[11] = regs.a[3];
-        e[12] = regs.a[4];
-        e[13] = regs.a[5];
-        e[14] = regs.a[6];
-        e[15] = regs.a[7];
-        e[16] = M68K_IP;
-        e[17] = regs.x;
-        e[18] = regs.n;
-        e[19] = regs.z;
-        e[20] = regs.v;
-        e[21] = regs.c;
+    // forgets the past
+    clear() {
+        let t = this;
+        t.first = 0; // oldest instruction that can be undone
+        t.count = 0; // number of instructions executed
+        t.cur   = 0; // number of instructions executed at the moment that is displayed. Same as count: present
     }
 
-    restoreRegs(e) {
-        regs.d[0] = e[0];
-        regs.d[1] = e[1];
-        regs.d[2] = e[2];
-        regs.d[3] = e[3];
-        regs.d[4] = e[4];
-        regs.d[5] = e[5];
-        regs.d[6] = e[6];
-        regs.d[7] = e[7];
-        regs.a[0] = e[8];
-        regs.a[1] = e[9];
-        regs.a[2] = e[10];
-        regs.a[3] = e[11];
-        regs.a[4] = e[12];
-        regs.a[5] = e[13];
-        regs.a[6] = e[14];
-        regs.a[7] = e[15];
-        M68K_IP = e[16];
-        regs.x = e[17];
-        regs.n = e[18];
-        regs.z = e[19];
-        regs.v = e[20];
-        regs.c = e[21];
+    saveRegs(e, o) {
+        for (let i = 0; i < 8; i++) {
+            e[o + i] = regs.d[i];
+            e[o + 8 + i] = regs.a[i];
+        }
+        e[o + 16] = M68K_IP;
+        e[o + 17] = regs.x;
+        e[o + 18] = regs.n;
+        e[o + 19] = regs.z;
+        e[o + 20] = regs.v;
+        e[o + 21] = regs.c;
+        e[o + 22] = regs.sr;
     }
 
+    restoreRegs(e, o) {
+        for (let i = 0; i < 8; i++) {
+            regs.d[i] = e[o + i];
+            regs.a[i] = e[o + 8 + i];
+        }
+        M68K_IP = e[o + 16];
+        regs.x = e[o + 17];
+        regs.n = e[o + 18];
+        regs.z = e[o + 19];
+        regs.v = e[o + 20];
+        regs.c = e[o + 21];
+        regs.sr = e[o + 22];
+    }
+
+    // called before each instruction
     onCPUInstr() {
         let t = this;
-        if (t.paused)
-            return;
-
-        let e = new Uint32Array(22);
-        t.saveRegs(e);
-        t.entries[t.nextWriteIndex] = {type:t.entryType_CPU, val:e};
-        t.curReplayIndex = t.nextWriteIndex;
-        t.nextWriteIndex = (t.nextWriteIndex + 1) % t.len;
+        const i = t.count % t.len;
+        t.saveRegs(t.regs, i * t.regsSize);
+        t.writes[i] = null;
+        t.count++;
+        t.cur = t.count;
+        if (t.count - t.first > t.len) t.first = t.count - t.len;
     }
 
+    // called before each write. _val is the value that is about to be replaced
     onMemoryWrite(_adrs, _val, _size) {
         let t = this;
-        if (t.paused)
+        if (t.paused || t.travelling || t.count == t.first || t.cur != t.count || CPU_isCustomAdrs(_adrs))
             return;
-
-        let e = new Uint32Array(25);
-        e[22] = _adrs;
-        e[23] = _val;
-        e[24] = _size;
-        t.saveRegs(e);
-        t.entries[t.nextWriteIndex] = {type:t.entryType_MEM, val:e};
-        t.curReplayIndex = t.nextWriteIndex;
-        t.nextWriteIndex = (t.nextWriteIndex + 1) % t.len;
-    }
-
-    traceForwards() {
-        let t = this;
-        if (t.isPresent()) {
-            main_Info("Time machine: can't go further in the future");
+        const i = (t.count - 1) % t.len;
+        let w = t.writes[i];
+        if (!w) w = t.writes[i] = [];
+        if (w.length >= t.maxWrites) {
+            t.clear();
             return;
         }
-        t.curReplayIndex = (t.curReplayIndex + 1) % t.len;
-        t.jump(t.curReplayIndex);
-    }
-    
-    traceBackwards() {
-        let t = this;
-        if (t.curReplayIndex == 0)
-            t.curReplayIndex = t.len - 1;
-        else
-            t.curReplayIndex--;
-        t.jump(t.curReplayIndex);
-    }
-
-    restorePresent() {
-        let t = this;
-        let target = t.curReplayIndex;
-        while(target != t.nextWriteIndex) {
-            t.jump(target);
-            target = (target + 1) % t.len;
-        }
-        t.curReplayIndex = target;
+        w.push(_adrs, _size, _val);
     }
 
     isPresent() {
-        let t = this;
-        let pres = t.nextWriteIndex - 1;
-        if (pres < 0) pres = t.len-1;
-        return (t.curReplayIndex == pres);
+        return this.cur == this.count;
     }
 
-    jump(target) {
-        let t = this;
-        if (target == t.nextWriteIndex) {
-            main_Info("Time machine: can't go there");
-            return;
+    // exchanges the memory and the values remembered for an instruction
+    swapWrites(i, forwards) {
+        const w = this.writes[i];
+        if (!w) return;
+        const ram = MACHINE.ram;
+        const n = w.length / 3;
+        for (let k = 0; k < n; k++) {
+            const j = (forwards ? k : n - 1 - k) * 3;
+            const a = w[j], size = w[j + 1];
+            let v = w[j + 2], old = 0;
+            for (let b = 0; b < size; b++) old = ((old << 8) | ram[a + b]) >>> 0;
+            for (let b = size - 1; b >= 0; b--) { ram[a + b] = v & 0xff; v >>>= 8; }
+            w[j + 2] = old;
         }
-        t.curReplayIndex = target;
-        const e = t.entries[t.curReplayIndex];
-
-        switch(e.type) {
-            case t.entryType_CPU:
-            break;
-            case t.entryType_MEM:
-            {
-                const a = e.val[22];
-                const v = e.val[23];
-                switch(e.val[24]) {
-                    case 1:
-                        MACHINE.ram[a] =  v & 0xff;                                
-                    break;
-                    case 2:
-                        MACHINE.ram[a] = (v >> 8) & 0xff;
-                        MACHINE.ram[a + 1] = v & 0xff;
-                    break;
-                    case 4:
-                        MACHINE.ram[a] = (v >> 24) & 0xff;
-                        MACHINE.ram[a + 1] = (v >> 16) & 0xff;
-                        MACHINE.ram[a + 2] = (v >> 8) & 0xff;
-                        MACHINE.ram[a + 3] = v & 0xff;
-                    break;
-                    default:
-                        main_Info("Time machine: inconsistent data");
-                    return;
-                }
-            }
-            break;
-            default:
-                main_Info("Time machine: reached uninitialized point");
-            return;
-        }
-        t.restoreRegs(e.val);
-        DEBUGGER_onTimeMachine();
     }
 
+    // Moves by one instruction, without refreshing the display. Returns false if there is nothing further
+    move(forwards) {
+        let t = this;
+        if (forwards) {
+            if (t.isPresent()) return false;
+            t.swapWrites(t.cur % t.len, true);
+            t.cur++;
+        } else {
+            if (t.cur <= t.first) return false;
+            if (t.isPresent()) t.saveRegs(t.presentRegs, 0);
+            t.cur--;
+            t.swapWrites(t.cur % t.len, false);
+        }
+        if (t.isPresent()) t.restoreRegs(t.presentRegs, 0);
+        else t.restoreRegs(t.regs, (t.cur % t.len) * t.regsSize);
+        return true;
+    }
+
+    // Moves until stop() returns true, or until the end. Returns true if stop() did
+    travel(forwards, stop) {
+        while (this.move(forwards)) {
+            if (stop()) return true;
+        }
+        return false;
+    }
+
+    traceForwards() {
+        if (this.move(true)) DEBUGGER_onTimeMachine();
+        else main_Info("Time machine: can't go further in the future");
+    }
+
+    traceBackwards() {
+        if (this.move(false)) DEBUGGER_onTimeMachine();
+        else main_Info("Time machine: can't go further in the past. See 'time_machine' in ASSEMBLER_CONFIG (config.js)");
+    }
+
+    restorePresent() {
+        this.travel(true, () => false);
+    }
 }
-  

@@ -5,6 +5,8 @@ const AMIGA_CUSTOM_END 		= CUSTOM + 0x200;
 
 const BLTDDAT =  0x000;
 const DMACONR =  0x002;
+const VPOSR =	 0x004;
+const VHPOSR =	 0x006;
 const INTREQR =	 0x01E;
 const BLTCON0 =  0x040;
 const BLTCON1 =  0x042;
@@ -40,6 +42,8 @@ const DDFSTRT =  0x092;
 const DDFSTOP =  0x094;
 const DMACON =   0x096;
 const INTREQ =	 0x09C;
+const AUD0LCH =	 0x0A0;	// first sound register
+const AUD3DAT =	 0x0DA;	// last one
 const BPL1PTH =  0x0E0;
 const BPL1PTL =  0x0E2;
 const BPL2PTH =  0x0E4;
@@ -152,6 +156,14 @@ const FMODE =	 0x1fc;
 var AMIGA_NEED_WAIT_BLT  = false;
 var AMIGA_LASTBLIT_LINE = null;
 
+// Position of the raster beam, from the number of cycles executed since the last VBL: 454 cycles per line, 227 positions
+function AMIGA_updateBeam() {
+	const c = M68K_INTERRUPT_COUNTER % M68K_TICKS_PER_FRAME;
+	const line = Math.floor(c / 454);
+	AMIGA_customregs[VPOSR/2] = line >> 8;
+	AMIGA_customregs[VHPOSR/2] = (line & 255) << 8 | (c % 454) >> 1;
+}
+
 /**
 AMIGA_getCustom(_index)
 Returns the current 16 bit value of a custom register
@@ -161,12 +173,14 @@ Returns the current 16 bit value of a custom register
 function AMIGA_getCustom(_index) {
 	if (_index%2 != 0) 
 		debug("reading CUSTOM register at an ODD address");
+	if (_index == VPOSR || _index == VHPOSR) AMIGA_updateBeam();
 	if (_index == DMACONR)
 		AMIGA_NEED_WAIT_BLT = false; // very approximate way to test if blitter status has been checked
 	return AMIGA_customregs[_index/2];
 }
 
 function AMIGA_getCustom_B(_index) {
+	if (_index >= VPOSR && _index <= VHPOSR + 1) AMIGA_updateBeam();
 	let v = AMIGA_customregs[_index>>>1];
 	if (_index%2 == 0) {
 		if (_index == DMACONR)
@@ -219,6 +233,15 @@ Checks if a write to a custom register should trigger a reaction from the Amiga
 @param      _fromCopper	:   true if this function is called by the copper's MOVE instructions
 */
 function AMIGA_onCustomWrite(_index, _value, _fromCopper = false) {
+	if (_index >= SPRITES_REGS_START && _index < SPRITES_REGS_END) {
+		if (MACHINE && MACHINE.sprites) MACHINE.sprites.onRegisterWritten(_index, _value);
+		return;
+	}
+	if (_index >= AUD0LCH && _index <= AUD3DAT) {
+		if (SOUND.on) SOUND.amigaWrite(_index, _value, _fromCopper ? copper_curLine : undefined);
+		else if (!FX_INFO.hasAudio && _value) SOUND.forgotten();
+		return;
+	}
 	switch (_index) {
 		case BLTSIZE:
 			let showErr = true;
@@ -250,6 +273,7 @@ function AMIGA_onCustomWrite(_index, _value, _fromCopper = false) {
 			else 
 				AMIGA_customregs[DMACONR/2] &= ~_value; // switch off
 			AMIGA_customregs[DMACON/2] = AMIGA_customregs[DMACONR/2];
+			if (SOUND.on) SOUND.amigaWrite(_index, _value, _fromCopper ? copper_curLine : undefined);
 		}
 		break;
 		case INTREQ: { // test vblank interrupt strobe register specific case
@@ -281,6 +305,10 @@ Sets the current 16 bit value of a custom register
 @param      _fromCopper	:   true if this function is called by the copper's MOVE instructions
 */
 function AMIGA_setCustom(_index, _value, _fromCopper = false) {
+	if ((_index & 1) && _index >= AUD0LCH && _index <= AUD3DAT + 1) { // move.b d0,AUD0VOL+1: the 68000 puts the byte on both halves of the bus
+		_index--;
+		_value = (_value & 0xff) * 0x101;
+	}
 	AMIGA_customregs[_index/2] = _value;
 	AMIGA_onCustomWrite(_index, _value, _fromCopper);
 }

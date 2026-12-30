@@ -89,6 +89,8 @@ const   TIMERB_CONTROL      =   0xFFFA1B; // 8 bits - Timer B control
 const   TIMERB_COUNT        =   0xFFFA21; // 8 bits - Timer B data
 // END CUSTOM REGISTERS
 const ST_CUSTOM_END         =   TIMERB_COUNT+2;
+const ST_KEYBOARD_STATUS    =   0xFFFC00; // 8 bits - keyboard ACIA control/status
+const ST_KEYBOARD_DATA      =   0xFFFC02; // 8 bits - keyboard ACIA data. No key is ever pressed
 
 
 const ST_DATASTART = 0;
@@ -107,7 +109,8 @@ function Atari_Common_Start(_ramSize, _stackSize) {
         return;
     }
 
-    ST_customregs = new Uint8Array(ST_CUSTOM_END - ST_CUSTOM_START + 2);
+    ST_customregs = new Uint8Array(ST_KEYBOARD_DATA - ST_CUSTOM_START + 2);
+    ST_customregs[ST_KEYBOARD_STATUS - ST_CUSTOM_START] = 2; // ready to receive
     const totalRAMAllocated = ASSEMBLER_CONFIG.CPU_CODE_SECTION_BYTES + _ramSize + _stackSize;
     DEBUGGER_AllocsList.push({ label: "Total RAM size", adrs: 0, size: totalRAMAllocated });
 
@@ -117,8 +120,9 @@ function Atari_Common_Start(_ramSize, _stackSize) {
         ST_custom_update,
         ATARI_Constants
     );
+    MACHINE.displayTask = ST_display_task;
 
-    MACHINE.ramIndex = ASSEMBLER_CONFIG.CPU_CODE_SECTION_BYTES;
+    MACHINE.ramIndex = MACHINE.codeSectionEnd;
 
     ST_started = true;
     CPU_isCustomAdrs    = ST_isCustomAdrs;
@@ -133,15 +137,13 @@ function Atari_Common_Start(_ramSize, _stackSize) {
     CPU_CUSTOM_START    = ST_CUSTOM_START;
     M68K_TICKS_PER_SECOND   = ST_CONFIG.M68K_TICKS_PER_SECOND;
     M68K_TICKS_PER_FRAME = Math.floor(M68K_TICKS_PER_SECOND/50);
+    M68K_BUS_ALIGN = ST_CONFIG.CPU_BUS_ALIGN || 4;
    
     SIMU_DEFAULT_WIDTH          = 390;
     PAL_VIDEO_LINES_COUNT       = 312;
     PAL_PLAYFIELD_LINES_COUNT   = 200; 
     SIMU_START_BITPLANE         = ((SIMU_DEFAULT_WIDTH - 320) / 2);
     SIMU_END_BITPLANE           = (SIMU_DEFAULT_WIDTH - SIMU_START_BITPLANE);
-
-    if (FX_INFO.hasAudio)
-        ST_sound_onReset();
 
     MACHINE.OnVectorWritten = ST_OnVectorWritten;
     MACHINE.TimerBCounter  = 0;
@@ -167,7 +169,7 @@ function STE_start() {
 
 function ST_start() {
     ST_MODEL = ATARI_MODEL_ST;
-    Atari_Common_Start(ST_CONFIG.RAMSIZE, STE_CONFIG.STACKSIZE);
+    Atari_Common_Start(ST_CONFIG.RAMSIZE, ST_CONFIG.STACKSIZE);
 }
 
 
@@ -465,6 +467,8 @@ function ST_readPix(_x, _y, _formScreen) {
 function ST_isCustomAdrs(_p) {
 	if ((_p >= ST_CUSTOM_START) && (_p <= ST_CUSTOM_END))
 		return true;
+    if (_p == ST_KEYBOARD_STATUS || _p == ST_KEYBOARD_DATA)
+        return true;
     // blitter
     if ((_p >= 0xff8a28) && (_p <= 0xff8a28+24))
 		return true;
@@ -553,7 +557,7 @@ function  ST_GetScreenHelper(_params) {
         _params.swapCounter = 0;
         _params.alloc *= 2;
     }
-    _params.bitplanes = MACHINE.allocRAM(_params.alloc, 2, 'ST_GetScreenHelper: bitplanes');
+    _params.bitplanes = MACHINE.allocRAM(_params.alloc, 256, 'ST_GetScreenHelper: bitplanes');
     ST_updateScreenHelper(_params);
     _params.update = ST_updateScreenHelper;
     _params.plot = ST_drawPix;
@@ -572,14 +576,18 @@ function ST_CheckBlitterStart(_index, _value) {
 }
 
 function ST_CheckSoundStart(_index, _value) {
-    if ((_index == SND_DMACTRL-ST_CUSTOM_START)||(_index == SND_DMACTRL-ST_CUSTOM_START+1)) {
-        if (FX_INFO.hasAudio)
-            ST_sound_onDMAControl(_value);
+    const adrs = _index + ST_CUSTOM_START;
+    if (adrs < PSG_SELECT || adrs > SND_MICROWIRE_MASK + 1) return;
+    if (SOUND.on) {
+        if (adrs >= SND_DMACTRL) ST_sound_sync(); // before the new value is used
+        ST_sound_onWrite(adrs, _value);
     }
+    else if (!FX_INFO.hasAudio && (adrs == PSG_WRITE || (adrs == SND_DMACTRL + 1 && (_value & 1)))) SOUND.forgotten();
 }
 
 
 function ST_setCustom_B(_index, _value) {
+    if (_index >= ST_KEYBOARD_STATUS - ST_CUSTOM_START) return; // commands sent to the keyboard are ignored
  //   if (_index == ST_COLOR0-ST_CUSTOM_START)
  //       debug("changing color0");
 	ST_customregs[_index] = _value;
@@ -625,10 +633,14 @@ function ST_setCustom_L(_index, _value) {
     ST_CheckSoundStart(_index + 3, v4);
 }
 
+// End of a frame: picture. Can be suspended, when the program is paused in the Timer B routine
+function* ST_display_task() {
+	yield* ST_bitplanes_task(true);
+}
+
 function ST_custom_update() {
-	ST_bitplanes_update();
-    if (FX_INFO.hasAudio)
-    	ST_sound_update();
+	if (!RUN.waiting) RUN.launch(ST_display_task());
+	else if (!ST_BITPLANES_CTX.drawing) ST_bitplanes_task(false).next(); // the program is paused: only the picture
 }
 
 
@@ -639,6 +651,7 @@ Returns the current 8 bit value of a custom register
 @return     the register's 8 bit value
 */
 function ST_getCustom_B(_index) {
+	if (SOUND.on && _index >= SND_DMACTRL - ST_CUSTOM_START && _index <= SND_FRMADRSCNT_LOW + 1 - ST_CUSTOM_START) ST_sound_sync();
 	return ST_customregs[_index];
 }
 
@@ -649,6 +662,7 @@ Returns the current 16 bit value of a custom register
 @return     the register's 16 bit value
 */
 function ST_getCustom_W(_index) {
+	if (SOUND.on && _index >= SND_DMACTRL - ST_CUSTOM_START && _index <= SND_FRMADRSCNT_LOW + 1 - ST_CUSTOM_START) ST_sound_sync();
     let r = new Uint32Array(1);
     r[0] = ST_customregs[_index]<<8; 
     r[0] |= ST_customregs[_index + 1];
@@ -662,6 +676,7 @@ Returns the current 32 bit value of a custom register and the following register
 @return     the register's 32 bit value
 */
 function ST_getCustom_L(_index) {
+	if (SOUND.on && _index >= SND_DMACTRL - ST_CUSTOM_START && _index <= SND_FRMADRSCNT_LOW + 1 - ST_CUSTOM_START) ST_sound_sync();
     let r = new Uint32Array(1);
     r[0] = ST_customregs[_index]<<24;
     r[0] |= ST_customregs[_index + 1]<<16;

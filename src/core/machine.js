@@ -34,6 +34,7 @@ class M68K_Machine {
         t.startSuperStack = t.endUserStack;
         t.endSuperStack = t.endUserStack +  _stackSize / 2;
         t.customUpdate  = _customUpdate;
+        t.displayTask   = null; // same, as a generator that can be suspended while the program is paused
         t.constants     = _constants;
         t.super         = false;
         t.userIP        = 0;
@@ -42,7 +43,9 @@ class M68K_Machine {
         t.lastBlitContext = null;   // debug info that persists after vlit is over
         t.bitplaneWeight = [1, 1, 1, 1, 1, 1]; // for debug purposes only. Used to switch on/off bitplanes
         DEBUGGER_AllocsList.push({ label: "Total RAM size", adrs: 0, size: _ramSize });
-        t.ramIndex      = ASSEMBLER_CONFIG.CPU_CODE_SECTION_BYTES; // current alloc pointer (below = already allocated mem, above = free ram)
+        t.codeSectionEnd = ASSEMBLER_CONFIG.CPU_CODE_SECTION_BYTES; // end of the code section, start of data. Increased by the parser if the code section holds more data
+        t.codeDataMap   = null; // for each byte of the code section: 1 if it's data (dc, ds...), which can be read and written
+        t.ramIndex      = t.codeSectionEnd; // current alloc pointer (below = already allocated mem, above = free ram)
         if (CPU_CONFIG.auto_write_protect) {
             CPU_DBG_WRITE_ALLOW_START = t.ramIndex;
             CPU_DBG_WRITE_ALLOW_END = 9999999;
@@ -157,6 +160,24 @@ class M68K_Machine {
         }
         DEBUGGER_AllocsList.push({ label: _label, adrs: ret, size: _bytes });
         return ret;
+    }
+
+    // moves the start of the data section. Only possible when nothing is allocated yet
+    setCodeSectionEnd(_end) {
+        let t = this;
+        if (CPU_DBG_WRITE_ALLOW_START == t.codeSectionEnd) CPU_DBG_WRITE_ALLOW_START = _end;
+        if (CPU_DBG_READ_ALLOW_START == t.codeSectionEnd) CPU_DBG_READ_ALLOW_START = _end;
+        for (let i = 0; i < DEBUGGER_AllocsList.length; i++) {
+            if (DEBUGGER_AllocsList[i].label == "Code Section") DEBUGGER_AllocsList[i].size = _end;
+        }
+        t.codeSectionEnd = _end;
+        t.ramIndex = _end;
+    }
+
+    // tells if an address of the code section belongs to data (dc, ds...) declared between instructions
+    isDataInCode(_v, _s = 1) {
+        const map = this.codeDataMap;
+        return map != null && _v + _s <= map.length && map[_v] == 1 && map[_v + _s - 1] == 1;
     }
 
     makeDataEven() {
@@ -281,7 +302,8 @@ class M68K_Machine {
                     msg += "\n- CPU_DBG_WRITE_FORBID_START = $" + CPU_DBG_WRITE_FORBID_START.toString(16);
                     msg += "\n- CPU_DBG_WRITE_FORBID_END = $" + CPU_DBG_WRITE_FORBID_END.toString(16);
                 }
-                if (_v < ASSEMBLER_CONFIG.CPU_CODE_SECTION_BYTES && _v >= M68K_VECTORS_ZONE_SIZE) {
+                const dataInCode = t.isDataInCode(_v, _s);
+                if (_v < t.codeSectionEnd && _v >= M68K_VECTORS_ZONE_SIZE && !dataInCode) {
                     msg = "Overwriting code section at $" + _v.toString(16);
                 }
                 if (t.super) {
@@ -299,13 +321,15 @@ class M68K_Machine {
                         msg = "writing beyond allocated memory at $" + _v.toString(16); + "\n";
                     }
                 }
-                if (_v < CPU_DBG_WRITE_ALLOW_START || (_v + _s) > CPU_DBG_WRITE_ALLOW_END) {
+                if (!DebugChecks.off.limits && (_v < CPU_DBG_WRITE_ALLOW_START || (_v + _s) > CPU_DBG_WRITE_ALLOW_END)) {
                     // write to stack is allowed for branches (to push return address on stack) and move #x,-(sp)
                     let allowed = false;
                     if (_v == regs.a[7]) {
                         if (M68K_CURLINE.isBranchInstr) allowed = true; // branch instructions push return address on stack
                         else if (M68K_CURLINE.intentionallyWritingToStack) allowed = true;
                     }
+                    // data declared in the code section is allowed, unless the user limited the range
+                    if (dataInCode && CPU_DBG_WRITE_ALLOW_START == t.codeSectionEnd) allowed = true;
                     if (!allowed) {
                         msg = "writing outside of [CPU_DBG_WRITE_ALLOW_START..CPU_DBG_WRITE_ALLOW_END]\n";
                         msg += t.getOutsideBoundaryDebugString(_v, _s, _f, CPU_DBG_WRITE_ALLOW_START, CPU_DBG_WRITE_ALLOW_END);
@@ -332,6 +356,8 @@ class M68K_Machine {
                     DEBUGGER_onValueBreakpointReached();
             }
         
+            if (DebugChecks.zones.length) DebugChecks.onAccess(_v, _s, true);
+
             const min1 = _v;
             const max1 = _v + _s - 1;
             for (let i = 0; i < DEBUGGER_CONFIG.MAX_HW_BPT; i++) {
@@ -343,11 +369,14 @@ class M68K_Machine {
                 }
             }
         } else {
-            if (CPU_DBG_READ_ALLOW_END > 0) {
+            if (DebugChecks.zones.length) DebugChecks.onAccess(_v, _s, false);
+            if (CPU_DBG_READ_ALLOW_END > 0 && !DebugChecks.off.limits) {
                 if (_v < CPU_DBG_READ_ALLOW_START || (_v + _s) > CPU_DBG_READ_ALLOW_END) {
                     // write to stack is allowed for branches (to push return address on stack ;))
                     if (_v == regs.a[7] && M68K_CURLINE.isBranchInstr) {
                         // allowed
+                    } else if (CPU_DBG_READ_ALLOW_START == t.codeSectionEnd && t.isDataInCode(_v, _s)) {
+                        // data declared in the code section is allowed, unless the user limited the range
                     } else if (_v != regs.a[7]) { // movem to stack
                         if (!CPU_isCustomAdrs(_v) && !CPU_isVectorAdrs(_v)) {
                             let msg = "reading  outside of CPU_DBG_READ_ALLOW_START and CPU_DBG_READ_ALLOW_END ";
@@ -475,7 +504,7 @@ class M68K_Machine {
             switch (_size) {
                 case 1: TIME_MACHINE.onMemoryWrite(_at, t.ram[_at], 1); break;
                 case 2: TIME_MACHINE.onMemoryWrite(_at, (t.ram[_at]<<8)|t.ram[_at+1], 2); break;
-                case 4: TIME_MACHINE.onMemoryWrite(_at, (t.ram[_at]<<24)|(t.ram[_at+1]<<16)|(t.ram[_at+2]<<8)|t.ram[_at+3], 4); t.ram[_at] = (_v >>> 24) & 0xff; t.ram[_at + 1] = (_v >>> 16) & 0xff; break;
+                case 4: TIME_MACHINE.onMemoryWrite(_at, (t.ram[_at]<<24)|(t.ram[_at+1]<<16)|(t.ram[_at+2]<<8)|t.ram[_at+3], 4); break;
             }        
         }
         DEBUGGER_lastWrittenAdrs = _at;
@@ -494,7 +523,13 @@ class M68K_Machine {
             }    
             if (_at < M68K_VECTORS_ZONE_SIZE) {
                 this.OnVectorWritten(_v, _at, _size);
+            } else if (t.codeDataMap && _at < t.codeSectionEnd) {
+                // opcodes written as dc.w can be executed: forget the instructions decoded from the bytes that just changed
+                for (let i = _at - 8; i < _at + _size; i++) {
+                    if (t.codeDataMap[i]) ASMBL_ADRSTOLINE[i] = undefined;
+                }
             }
+            if (SOUND.on && SOUND.watched[_at >> 8]) SOUND.onMemoryWrite(_at, _size);
         }
         return _at + _size;
     }
@@ -513,8 +548,8 @@ class M68K_Machine {
     isVBLAllowed() {
         switch (FX_INFO.platform) {
             case "OCS" : return true;
-            case "ST" : return regs.sr != $2700;
-            case "STE" : return regs.sr != $2700;
+            case "ST" : return (regs.sr & 0x700) < 0x400;
+            case "STE" : return (regs.sr & 0x700) < 0x400;
         }
         return true;
     }

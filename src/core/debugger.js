@@ -2,7 +2,6 @@ var DEBUGGER_SHOWCPUCYCLES = false;
 var DEBUGGER_paranoid = true;
 var DEBUGGER_saveprnd;
 var DEBUGGER_tracing = false;
-var DEBUGGER_canStep = false;
 var DEBUGGER_Base = 16;
 var DEBUGGER_signed = false;
 var DEBUGGER_insideInvoke = null;
@@ -12,8 +11,6 @@ var DEBUGGER_startRow = 0;
 var DEBUGGER_endRow = 40;
 var DEBUGGER_activeRow = DEBUGGER_startRow + 8;
 var DEBUGGER_rowToIP = [];
-var DEBUGGER_traceTillRTS = false;
-var DEBUGGER_runTillIP = null;
 var DEBUGGER_lastWrittenAdrs = 0;
 var DEBUGGER_lastReadAdrs = 0;
 var DBGVAR = {};
@@ -25,10 +22,7 @@ var DEBUGGER_ALT_PRESSED = false;
 var DEBUGGER_HWBpts = new Int32Array(DEBUGGER_CONFIG.MAX_HW_BPT * 2);
 var DEBUGGER_VBpt = new Int32Array(3);
 var DEBUGGER_customWatch = NaN;
-var DEBUGGER_lastBreakPointProcessed = -1;
-var DEBUGGER_skipNextBP = -1;
 var DEBUGGER_PrevFocus = null;
-var DEBUGGER_lastBeforeInstr = -1;
 var DEBUGGER_lastAfterInstr = -1;
 var DEBUGGER_labels = [];
 var DEBUGGER_origlines = []; // string for the source code
@@ -40,7 +34,6 @@ var DEBUGGER_lastJSExecLog = null;
 var DEBUGGER_timeM_prevRow = null;
 var DEBUGGER_hitBP_prevRow = null;
 var DEBUGGER_ForceFocus = null;
-var DEBUGGER_QueryDisplayRefresh = false;
 var DEBUGGER_lastError = null;
 
 DEBUGGER_DumpCopperList = null;
@@ -53,7 +46,7 @@ var DEBUGGER_AdditionalDbgMsg = "";
 var DEBUGGER_NeedReload = false;
 var DEBUGGER_justHitRun = false;
 var PARSER_lines = [];
-var DEBUGGER_ALLTAGS = [];
+var DEBUGGER_ALLTAGS = {}; // tag name: enabled or disabled
 const DEBUGGER_TAG_ENABLED = 1;
 const DEBUGGER_TAG_DISABLED = 2;
 
@@ -92,7 +85,7 @@ function showHTMLError(_err, _showFileLine = true) {
       if (idx >= 0 && idx < PARSER_lines.length) {
         const curLine = PARSER_lines[idx];
         if (curLine && _showFileLine) {
-          _err += "<br> in file: " + curLine.path + "<br>at line: " + curLine.line;
+          _err += "<br> in file: " + curLine.path + "<br>at line: " + (curLine.line + 1);
         }
       }
     }
@@ -209,7 +202,7 @@ function setTraceMode(_mode) {
 
 function DEBUGGER_RESTART() {
   DEBUGGER_tracing = false;
-  DEBUGGER_canStep = false;
+  RUN.reset();
   DEBUGGER_Base = 16;
   DEBUGGER_signed = false;
   DEBUGGER_insideInvoke = null;
@@ -219,15 +212,11 @@ function DEBUGGER_RESTART() {
   DEBUGGER_endRow = 40;
   DEBUGGER_activeRow = DEBUGGER_startRow + 8;
   DEBUGGER_rowToIP = [];
-  DEBUGGER_traceTillRTS = false;
-  DEBUGGER_runTillIP = null;
   DEBUGGER_lastWrittenAdrs = 0;
   DEBUGGER_lastReadAdrs = 0;
   DBGVAR = {};
   DEBUGGER_SHIFT_PRESSED = false;
   DEBUGGER_CTRL_PRESSED = false;
-  DEBUGGER_lastBreakPointProcessed = -1;
-  DEBUGGER_skipNextBP = -1
   DEBUGGER_ForceFocus = null;
 }
 
@@ -269,14 +258,13 @@ function filterStack(_s) {
 }
 
 function DEBUGGER_run() {
-  if (!TIME_MACHINE.isPresent()) {
+  if (TIME_MACHINE && !TIME_MACHINE.isPresent()) {
     main_Info("restore present");
     TIME_MACHINE.restorePresent();
   }
   DEBUGGER_justHitRun = true;
   DEBUGGER_tracing = false;
-  DEBUGGER_traceTillRTS = false;
-  DEBUGGER_runTillIP = null;
+  RUN.clearTargets();
 }
 
 
@@ -336,9 +324,7 @@ function checkKeyDOWN(e) { // https://css-tricks.com/snippets/javascript/javascr
     if (doClose) {
       event.stopPropagation();
       e.preventDefault(); // avoid fucking scrollng when pressing space
-      modal.style.display = "none";
-      if (MODAL_closeCallback) MODAL_closeCallback();
-      MODAL_closeCallback = null;
+      closeModalBox();
     }
     return;
   }
@@ -381,7 +367,7 @@ function checkKeyDOWN(e) { // https://css-tricks.com/snippets/javascript/javascr
   if ((!DEBUGGER_insideInvoke) && (!DEBUGGER_tracing)) {
     if (MYFX && MYFX.FX_OnKey) {
       let stopEvent = false;
-      stopEvent = MYFX.FX_OnKey(event.keyCode);
+      stopEvent = RUN.launch(MYFX.FX_OnKey(event.keyCode));
       if (stopEvent) {
         event.stopPropagation();
         return;
@@ -466,10 +452,7 @@ function checkKeyDOWN(e) { // https://css-tricks.com/snippets/javascript/javascr
           if (DEBUGGER_lastError)
           showModalBox("<b style='color:white;'>Last error:</b><br>"+DEBUGGER_lastError,DEBUGGER_OnCloseBreakpointModal);
         } else {
-          DEBUGGER_skipNextBP = M68K_IP;
-          DEBUGGER_traceTillRTS = true;
-          DEBUGGER_canStep = true;
-          setTraceMode(false);
+          RUN.resume('out');
         }
       }
     break;
@@ -495,7 +478,9 @@ function checkKeyDOWN(e) { // https://css-tricks.com/snippets/javascript/javascr
     }
     break;
     case 74: // j
-      if (DEBUGGER_AllowJS) 
+      if (DEBUGGER_ALT_PRESSED)
+        JSTracer.toggle();
+      else if (DEBUGGER_AllowJS) 
         {DEBUGGER_AllowJS = false; main_Info("Inline Javascript: OFF");} 
       else
         {DEBUGGER_AllowJS = true; main_Info("Inline Javascript: ON");}
@@ -505,13 +490,7 @@ function checkKeyDOWN(e) { // https://css-tricks.com/snippets/javascript/javascr
     break;
     case 79: // o
       if (DEBUGGER_tracing) {
-        let curLine = PARSER_lines[ASMBL_ADRSTOLINE[M68K_IP]];
-        if (curLine.isBranchInstr) {
-          DEBUGGER_skipNextBP = M68K_IP;
-          DEBUGGER_runTillIP = M68K_IP+curLine.instrBytes;
-          DEBUGGER_canStep = true;
-          setTraceMode(false);  
-        } else DEBUGGER_traceOneInstr();
+        RUN.resume('over', true);
       }
     break;
     case 80: // p
@@ -536,7 +515,7 @@ function checkKeyDOWN(e) { // https://css-tricks.com/snippets/javascript/javascr
       if (DEBUGGER_SHIFT_PRESSED)
         TOOLBOX.toggleShow();
       else
-        DEBUGGER_traceOneInstr();
+        RUN.resume('into');
     break;
     case 86: // v
       if (DEBUGGER_ALT_PRESSED) {
@@ -573,6 +552,10 @@ function checkKeyDOWN(e) { // https://css-tricks.com/snippets/javascript/javascr
 
 
 function onkey_JSOnly(_keyCode) {
+  if (RUN.waiting && !DEBUGGER_SHIFT_PRESSED) { // paused in the JavaScript of an FX without asm
+    const mode = { 82: 'run', 84: 'into', 79: 'over', 69: 'out' }[_keyCode]; // r, t, o, e
+    if (mode) return RUN.resume(mode);
+  }
   switch (_keyCode) {
     case 65: // a
       DEBUGGER_ToggleCard();
@@ -665,7 +648,7 @@ function DEBUGGER_restoreParanoid() {
 }
 
 function changeBitplaneVisibility() {
-  let bplCount = bitpane_bplCount;
+  let bplCount = Math.min(6, bitpane_bplCount);
   if (FX_INFO.platform == "ST" || FX_INFO.platform == "STE")
     bplCount = 4;
   for (let i = 0; i < bplCount; i++) {
@@ -678,7 +661,7 @@ function DEBUGGER_BitplanesVisibility() {
   hideModalBox();
   let msg = "<center><b style='color:white'>Bitplanes Visibility</b></center><br>";
   msg += "<table><tr><th>index</th><th>visible</th></tr>";
-  let bplCount = bitpane_bplCount;
+  let bplCount = Math.min(6, bitpane_bplCount);
   if (FX_INFO.platform == "ST" || FX_INFO.platform == "STE")
     bplCount = 4;
   for (let i = 0; i < bplCount; i++) {
@@ -762,8 +745,8 @@ function DEBUGGER_AllowJSCommands(_s) {
       DEBUGGER_ALLTAGS[_tagList[tagId]] = DEBUGGER_TAG_DISABLED;
     }
   } else {
-    for (let i = 0; i < DEBUGGER_ALLTAGS.length; i++) {
-      DEBUGGER_ALLTAGS[i] = DEBUGGER_TAG_DISABLED;
+    for (const tag in DEBUGGER_ALLTAGS) {
+      DEBUGGER_ALLTAGS[tag] = DEBUGGER_TAG_DISABLED;
     }
   }  
 }
@@ -776,16 +759,16 @@ function DEBUGGER_AllowJSCommands(_s) {
 function DEBUGGER_StartLogTags(_tagList = null, _exclusive = false) {
   if (_tagList) {
     if (_exclusive) { // if exclusive, start disabling all tags
-      for (let i = 0; i < DEBUGGER_ALLTAGS.length; i++) {
-        DEBUGGER_ALLTAGS[i] = DEBUGGER_TAG_DISABLED;
+      for (const tag in DEBUGGER_ALLTAGS) {
+        DEBUGGER_ALLTAGS[tag] = DEBUGGER_TAG_DISABLED;
       }
     }
     for (let tagId = 0; tagId < _tagList.length; tagId++) {
       DEBUGGER_ALLTAGS[_tagList[tagId]] = DEBUGGER_TAG_ENABLED;
     }
   } else {
-    for (let i = 0; i < DEBUGGER_ALLTAGS.length; i++) {
-      DEBUGGER_ALLTAGS[i] = DEBUGGER_TAG_ENABLED;
+    for (const tag in DEBUGGER_ALLTAGS) {
+      DEBUGGER_ALLTAGS[tag] = DEBUGGER_TAG_ENABLED;
     }
   }
 }
@@ -828,6 +811,7 @@ function DEBUGGER_help() {
   msg += "<tr><td>h</td><td><b>h</b>elp</td><td>show this help</td></tr>";
   msg += "<tr><td>shift + h</td><td><b>h</b>exadecimal</td><td>dump registers values in hexadecimal</td></tr>";
   msg += "<tr><td>j</td><td><b>j</b>s</td><td>toggle javascript calls from asm on/off</td></tr>";
+  msg += "<tr><td>alt + j</td><td>trace <b>j</b>s</td><td>reloads the FX, and traces its javascript line by line, like its asm (on/off). Click on a line to set a breakpoint</td></tr>";
   msg += "<tr><td>m</td><td><b>m</b>em</td><td>show memory stats</td></tr>";
   msg += "<tr><td>o</td><td>step <b>o</b>ver</td><td>step over instruction while tracing</td></tr>";
   msg += "<tr><td>p</td><td><b>p</b>ause</td><td>toggle pause on/off</td></tr>";
@@ -853,10 +837,7 @@ function DEBUGGER_showContext() {
 
   if (!DEBUGGER_tracing) {
     msg += "Program was running, invoking 'where am I' triggered a breakpoint.<br><br>"; 
-    DEBUGGER_traceTillRTS = false;
-    DEBUGGER_runTillIP = null;
-    setTraceMode(true);
-    DEBUGGER_canStep = false;
+    RUN.breakIn();
   }
   
   const lnIndex = ASMBL_ADRSTOLINE[M68K_PREVIP];
@@ -964,17 +945,6 @@ function DEBUGGER_reportBranches(index, tab) {
   return msg;
 }
 
-function  DEBUGGER_traceOneInstr() {
-  if (DEBUGGER_tracing) {
-    DEBUGGER_canStep = true;
-  } else {
-    DEBUGGER_traceTillRTS = false;
-    DEBUGGER_runTillIP = null;
-    setTraceMode(true);
-    DEBUGGER_canStep = false;
-  }
-}
-
 function ProtectBuffer(_start, _size) {
   CPU_DBG_WRITE_FORBID_START = _start;
   CPU_DBG_WRITE_FORBID_END = _start + _size;
@@ -987,9 +957,6 @@ function DEBUGGER_makeInstrString(_line) {
 function DEBUGGER_BeforeInstr() {
   if (DEBUGGER_justHitRun) {
     DEBUGGER_justHitRun = false;
-    DEBUGGER_lastBreakPointProcessed = -1;
-    DEBUGGER_traceTillRTS = false;
-    DEBUGGER_runTillIP = null;      
     setTraceMode(false);
     DEBUGGER_update(true);
     if (DEBUGGER_PrevFocus)
@@ -997,16 +964,15 @@ function DEBUGGER_BeforeInstr() {
     DEBUGGER_PrevFocus = null;
     document.getElementById('mycvs').focus();
     onNewOutputResolution();
-    DEBUGGER_QueryDisplayRefresh = true;
     //MACHINE.customUpdate(); DO NOT REFRESH HERE
-    return;
   }
 
-  if (M68K_IP == DEBUGGER_lastBeforeInstr)
+  if (RUN.sameInstr) { // the program was paused here
+    RUN.sameInstr = false;
     return;
-  DEBUGGER_lastBeforeInstr = M68K_IP;
+  }
   let lnIndex = ASMBL_ADRSTOLINE[M68K_IP];
-  if (lnIndex == null || typeof lineIndex == 'undefined') {
+  if (lnIndex == null || typeof lnIndex == 'undefined') {
     const l = ASMBL_ADRSTOLINE_GEN.length;
     for (let i = 0; i < l; i++) {
       if (ASMBL_ADRSTOLINE_GEN[i].ip == M68K_IP) {
@@ -1019,34 +985,17 @@ function DEBUGGER_BeforeInstr() {
   let curLine = PARSER_lines[lnIndex];
   if (curLine) {
     if (curLine.breakpoint) {
-      if (DEBUGGER_skipNextBP == M68K_IP) {
-        DEBUGGER_skipNextBP = -1;
+      if (!DebugTools.breakpointHits(curLine)) {
+        // condition not met, or only a message to display
       } else {
         Plugin_GotoCurIP('breakpoint',"");
-        DEBUGGER_traceTillRTS = false;
-        DEBUGGER_runTillIP = null;
-        setTraceMode(true);
-        if (DEBUGGER_lastBreakPointProcessed == M68K_IP)
-          DEBUGGER_update(false); // don't set _force to true or no combo box is selectable while tracing because ofconstant refresh
-        else {
-          DEBUGGER_lastBreakPointProcessed = M68K_IP;
-          DEBUGGER_update(true);
-         // MACHINE.customUpdate(); DO NOT UPDATE CUSTOM HERE!!! IT WILL TRIGGER HBL INTERRUPTS AND JUMP SOMEWHERE ELSE IN THE CODE RESULTING IN TRACING THE WRONG CODE
-          imgDataToScreen();
-          WATCHES.update();
-
-          /*
-          DON'T FUCKING USE getArg, IT WILL CHANGE ADDRESS REGISTERS VALUES IN CASE OF (a0)+ FOR EXAMPLE
-          let bptCtx = "breakpoint reached at ofs: $" + curLine.codeSectionOfs.toString(16) + ":\n" + curLine.filtered;
-          if (curLine.arg1) {
-            bptCtx += "\narg1: '"+ curLine.arg1.str + "' = $" + getArg(curLine.arg1, curLine.instrSize, false).value.toString(16);
-          }
-          if (curLine.arg2) {
-            bptCtx += "\narg2: '"+ curLine.arg2.str + "' = $" + getArg(curLine.arg2, curLine.instrSize, false).value.toString(16);
-          }*/
-          focusOnCodeLine(M68K_IP);
-          //DEBUGGER_AdditionalDbgMsg = bptCtx;
-        }
+        RUN.breakIn();
+        DEBUGGER_update(true);
+        // MACHINE.customUpdate(); DO NOT UPDATE CUSTOM HERE!!! IT WILL TRIGGER HBL INTERRUPTS AND JUMP SOMEWHERE ELSE IN THE CODE RESULTING IN TRACING THE WRONG CODE
+        imgDataToScreen();
+        WATCHES.update();
+        // DON'T FUCKING USE getArg, IT WILL CHANGE ADDRESS REGISTERS VALUES IN CASE OF (a0)+ FOR EXAMPLE
+        focusOnCodeLine(M68K_IP);
       }
       DEBUGGER_dumpRegistersValues();
     }
@@ -1055,23 +1004,20 @@ function DEBUGGER_BeforeInstr() {
     }  
   } else debugger;
 
-  if (DEBUGGER_traceTillRTS) {
-    if (curLine.instr == 'RTS' /*|| curLine.instr == 'RTE'*/) { // RTE always hits, which is annoying
-      DEBUGGER_traceTillRTS = false;
-      setTraceMode(true);
+  if (RUN.untilRTS) {
+    // the RTS of the routines called in between have a lower stack pointer
+    if ((curLine.instr == 'RTS' || curLine.instr == 'RTR') && !(regs.a[7] < RUN.targetA7) /*|| curLine.instr == 'RTE'*/) { // RTE always hits, which is annoying
+      RUN.breakIn();
       DEBUGGER_update(true);
-      DEBUGGER_canStep = false;
       DEBUGGER_dumpRegistersValues();
       Plugin_GotoCurIP('step',"");
     }
   }
-  if (DEBUGGER_runTillIP) {
-    if (M68K_IP == DEBUGGER_runTillIP) {
-      DEBUGGER_runTillIP = null;
-      setTraceMode(true);
+  if (RUN.targetIP !== null) {
+    if (M68K_IP == RUN.targetIP && !(regs.a[7] < RUN.targetA7)) { // lower stack pointer: recursive call
+      RUN.breakIn();
       DEBUGGER_update();
       document.getElementById('DBGlines').focus();
-      DEBUGGER_canStep = false;
       DEBUGGER_dumpRegistersValues();
     }
   }
@@ -1188,16 +1134,25 @@ function focusOnLabel(_name) {
   }
 }
 
+// Breakpoint on memory or on a register: the instruction is already executed
+function DEBUGGER_onDataBreakpoint(_text) {
+  main_Info(_text);
+  DEBUGGER_lastJSExecLog = _text;
+  DEBUGGER_AdditionalDbgMsg = _text;
+  RUN.breakIn();
+  DEBUGGER_update(false);
+  DEBUGGER_dumpRegistersValues();
+  Plugin_GotoCurIP('data breakpoint', _text);
+}
+
 function DEBUGGER_onHWBreakpointReached(_index) {
   main_Info("Hit HW Breakpiont #" + _index); // don't use main_Alert() here, otherwise a fatal error will be raised after too many breakpint hits
   DEBUGGER_lastJSExecLog = "hardware breakpoint reached";
   DEBUGGER_AdditionalDbgMsg = "hardware Breakpoint reached";
-  DEBUGGER_traceTillRTS = false;
-  DEBUGGER_runTillIP = null;
-  setTraceMode(true);
+  RUN.breakIn();
   DEBUGGER_update(false); // don't set _force to true or no combo boxy is selectable while tracing because ofconstant refresh
   DEBUGGER_dumpRegistersValues();
-  Plugin_GotoCurIP('exception',"Hit HW Breakpiont #" + _index);
+  Plugin_GotoCurIP('data breakpoint',"Memory written at $" + DEBUGGER_HWBpts[_index * 2].toString(16) + " (" + (DebugTools.symbolAt(DEBUGGER_HWBpts[_index * 2]) || "breakpoint #" + _index) + ")");
 }
 
 function DEBUGGER_onValueBreakpointReached() {
@@ -1205,12 +1160,10 @@ function DEBUGGER_onValueBreakpointReached() {
     DEBUGGER_lastJSExecLog = "value Breakpoint reached";
   DEBUGGER_AdditionalDbgMsg = "value Breakpoint reached";
   showHTMLError("value Breakpoint reached");
-  DEBUGGER_traceTillRTS = false;
-  DEBUGGER_runTillIP = null;
-  setTraceMode(true);
+  RUN.breakIn();
   DEBUGGER_update(false); // don't set _force to true or no combo boxy is selectable while tracing because ofconstant refresh
   DEBUGGER_dumpRegistersValues();
-  Plugin_GotoCurIP('exception',"Hit Value Breakpiont");
+  Plugin_GotoCurIP('data breakpoint',"Hit value breakpoint");
 }
 
 
@@ -2167,6 +2120,10 @@ function breakpoint(_alertMessage) {
 
 function Plugin_GotoCurIP(_reason, _msg) {
   if (pluginInterfaceSingleton) {
+    if (RUN.waiting == 'js' && !(TIME_MACHINE && !TIME_MACHINE.isPresent())) {
+      pluginInterfaceSingleton.reportJS(_reason, _msg);
+      return true;
+    }
     let curLine = PARSER_lines[ASMBL_ADRSTOLINE[M68K_IP]];
     if (curLine && curLine.path) {
       pluginInterfaceSingleton.currentFile = pluginInterfaceSingleton.makeFullPath(curLine.path);
@@ -2194,7 +2151,7 @@ function debug(_alertMessage = null, _useContext = false) {
     if (!pluginInterfaceSingleton) {
       if (MACHINE.errorContext.file) {
         msg += "<br>file: " + MACHINE.errorContext.file;
-        msg += "<br>line: " + MACHINE.errorContext.line;
+        msg += "<br>line: " + (MACHINE.errorContext.line + 1); // lines are 0 based
       } else {
         msg += "<br>no asm file/line found";
       }
@@ -2213,9 +2170,7 @@ function debug(_alertMessage = null, _useContext = false) {
 //  }
   DEBUGGER_lastError = msg;
   showHTMLError(msg, false);
-  setTraceMode(true);
-  DEBUGGER_traceTillRTS = false;
-  DEBUGGER_runTillIP = null;
+  RUN.breakIn();
   DEBUGGER_update();
   DEBUGGER_dumpRegistersValues();
   DEBUGGER_HitBp(M68K_IP);
@@ -2223,15 +2178,6 @@ function debug(_alertMessage = null, _useContext = false) {
     showModalBox("<b style='color:white;'>Breakpoint reached</b><br>"+msg,DEBUGGER_OnCloseBreakpointModal);
   }
   //msg = msg.replaceAll("\n","<br>");
-/*  if (DEBUGGER_insideInvoke) {
-    setTraceMode(true);
-    DEBUGGER_traceTillRTS = false;
-    DEBUGGER_runTillIP = null;
-    DEBUGGER_update();
-    DEBUGGER_dumpRegistersValues();
-    DEBUGGER_HitBp(M68K_IP);
-    focusOnCodeLine(M68K_PREVIP);
-  }*/
 }
 
 function DEBUGGER_OnCloseBreakpointModal() {

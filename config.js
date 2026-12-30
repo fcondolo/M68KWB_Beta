@@ -6,8 +6,14 @@ const ASSEMBLER_CONFIG = {
     // CORE SETTINGS
     // --------------------------------------------------
 
-    // bytes reserved to assemble the code in memory
+    // bytes reserved to assemble the code in memory. Automatically increased if the code section contains more data than this
     CPU_CODE_SECTION_BYTES : 64*1024,
+
+    // true: data (dc, ds, dcb, blk, incbin) declared in a code section stays between the instructions in memory, as on the real machine.
+    //       A source file without any section directive is a code section.
+    //       Data declared in data and bss sections is stored after the code section.
+    // false: all the data is stored after the code section, wherever it is declared
+    data_in_code_section : true,
 
 
     // --------------------------------------------------
@@ -56,11 +62,20 @@ const ASSEMBLER_CONFIG = {
         {override: "ldos_atari.inc", with: null}    // ignore inclusions of LDOS
     ],
 
+    // true: the same file can be included several times, as vasm does.
+    //       Each include inserts the file again. If the file declares labels, protect it with an include guard:
+    //       IFND MYFILE_I
+    //       MYFILE_I EQU 1
+    //       ... content of the file ...
+    //       ENDC
+    // false: including the same file twice is an error
+    allow_duplicate_includes : true,
+
     // verify that the destination address is within range when using short branches (e.g. bcc.s, bcc.b)
     check_branch_size : true,
 
-    // number of instructions that can be rewound
-    time_machine : 128,
+    // number of instructions that can be rewound (about 100 bytes of memory each)
+    time_machine : 10000,
 
     // Allow ds.x 0, e.g: "ds.l 0". Not allowed by default, avoids stupid mistakes when wanting to tyoe "dc.l 0" and typing "ds.l 0" instead 
     allow_ds_0 : false,
@@ -104,6 +119,10 @@ const DEBUGGER_CONFIG = {
         arg_ind_col     : '#dda500'
     },
 
+    // if set to true, the JavaScript of the FX can be traced line by line, like its asm. It makes this JavaScript slower.
+    // Same as pressing alt + j in the page. VS Code does it by itself when there is a breakpoint in the JavaScript
+    trace_js: false,
+
     // if set to true, all alert boxes will be directed to the console instead
     NO_ALERT:false,
 
@@ -135,7 +154,11 @@ let CPU_CONFIG = {
     // if true, will forbid writing outside of fx data or custom regs
     auto_write_protect : true,
     // if true, will forbid reading outside of fx data or custom regs
-    auto_read_protect : true
+    auto_read_protect : true,
+    // false: the VBL routine is called every 16 ms, with the clock of your computer.
+    // true: it is called each time the CPU has executed the cycles of a frame, so that two runs are always the same.
+    // While tracing, the cycles are always used
+    vbl_from_cycles : false
 }
 
 // -----------------------------------------------------------------------
@@ -145,9 +168,12 @@ const OCS_CONFIG = {
     RAMSIZE                 : 512 * 1024,
     STACKSIZE               : 4 * 1024,
     // ticks per second is used to trigger VBL interrupts
-    M68K_TICKS_PER_SECOND   : 7140000,
-    // Copper X coordinate of the first visible bitplane pixel (leftmost pixel) for low resolution, without overscan.
-    COPPER_SCREEN_LEFT_X    : 0x2d,
+    M68K_TICKS_PER_SECOND   : 7093790,
+    // 2: exact durations of the 68000 (Motorola). 4: as on the ST, the CPU waits for a multiple of 4 cycles before each access to the bus.
+    CPU_BUS_ALIGN           : 2,
+    // Horizontal position of a copper WAIT whose next MOVE shows from the leftmost pixel of the image, border included.
+    // 1 unit = 2 low resolution pixels: a standard screen (DIWSTRT = $2c81) begins 36 pixels further, at $3c ($3d in a copperlist).
+    COPPER_SCREEN_LEFT_X    : 0x2a,
     // Avoid drawing insanely long lines and freeze your browser 8below value is max dx or dy in pixels)
     AMIGA_line_maxLen       : 1000,
     // Tries to force you to wait for blitter before any write to BLTSIZE.
@@ -165,7 +191,9 @@ const ST_CONFIG = {
     RAMSIZE                 : 512 * 1024,
     STACKSIZE               : 4 * 1024,
     // ticks per second is used to trigger VBL interrupts
-    M68K_TICKS_PER_SECOND   : 8000000
+    M68K_TICKS_PER_SECOND   : 8012800,
+    // The CPU waits for a multiple of 4 cycles before each access to the bus, because it shares the memory with the video. 2: no waiting
+    CPU_BUS_ALIGN           : 4
 }
 
 // -----------------------------------------------------------------------
@@ -176,7 +204,24 @@ const STE_CONFIG = {
     RAMSIZE                 : 1024 * 1024 * 3, // 3 megs
     STACKSIZE               : 4 * 1024,
     // ticks per second is used to trigger VBL interrupts
-    M68K_TICKS_PER_SECOND   : 8000000
+    M68K_TICKS_PER_SECOND   : 8012800,
+    // The CPU waits for a multiple of 4 cycles before each access to the bus, because it shares the memory with the video. 2: no waiting
+    CPU_BUS_ALIGN           : 4
+}
+
+// -----------------------------------------------------------------------
+// --------------------------- SOUND SETTINGS ----------------------------
+// -----------------------------------------------------------------------
+// Only used by the FX with hasAudio : true in user_fx.js
+const SOUND_CONFIG = {
+    // Volume when the page is opened for the first time (0..100). Then the slider of the page is remembered
+    VOLUME                  : 70,
+    // Delay between the picture and the sound, in milliseconds. If you hear interruptions, increase it
+    LATENCY                 : 40,
+    // Amiga: 100 = channels 0 and 3 on the left, 1 and 2 on the right, as the real one. 0 = mono. Around 60 is more pleasant with headphones
+    AMIGA_STEREO            : 100,
+    // Amiga: low pass filter of the Amiga 500, in Hz. 0 = no filter, as on the Amiga 1200
+    AMIGA_LOWPASS           : 4900
 }
 
 // -----------------------------------------------------------------------
@@ -190,6 +235,8 @@ const VSCODE_CONFIG = {
     // if false, will scroll to show the current instruction whie debugging
     RENDER_FOCUS    : true,
     URL             : 'ws://localhost:9229',
+    // MCP server (see mcp/README.md): lets an AI assistant use the page that is debugged with VS Code. '' to forbid it
+    MCP_URL         : 'ws://localhost:9230/mcp',
     // changing this one can make some fx become not debuggable
     ROOT_FOLDER     : "m68kwb_beta"    
 }

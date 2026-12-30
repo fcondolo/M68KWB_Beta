@@ -372,6 +372,7 @@ function SAEO_Blitter() {
 		//if (!(log_blitter & 4))
 		{
 			//SAER_Memory_chipPut16_indirect(addr, w);
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(addr);
 			MACHINE.ram[addr] = w >> 8;
 			MACHINE.ram[addr+1] = w & 0xff;
 		}
@@ -444,6 +445,7 @@ function SAEO_Blitter() {
 					//if (dodst) chipmem_agnus_wput2(dstp, blt_info.bltddat);
 					//if (dodst) SAER_Memory_chipPut16_indirect(dstp, blt_info.bltddat);
 					if (dodst) {
+						if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 						MACHINE.ram[dstp] = blt_info.bltddat >> 8;
 						MACHINE.ram[dstp+1] = blt_info.bltddat & 0xff;
 					}
@@ -471,6 +473,7 @@ function SAEO_Blitter() {
 			//if (dodst) chipmem_agnus_wput2(dstp, blt_info.bltddat);
 			//if (dodst) SAER_Memory_chipPut16_indirect(dstp, blt_info.bltddat);
 			if (dodst) {
+				if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 				MACHINE.ram[dstp] = blt_info.bltddat >> 8;
 				MACHINE.ram[dstp+1] = blt_info.bltddat & 0xff;
 			}
@@ -546,6 +549,7 @@ function SAEO_Blitter() {
 					//if (dodst) chipmem_agnus_wput2(dstp, blt_info.bltddat);
 					//if (dodst) SAER_Memory_chipPut16_indirect(dstp, blt_info.bltddat);
 					if (dodst) {
+						if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 						MACHINE.ram[dstp] = blt_info.bltddat >> 8;
 						MACHINE.ram[dstp+1] = blt_info.bltddat & 0xff;
 					}
@@ -573,6 +577,7 @@ function SAEO_Blitter() {
 			//if (dodst) chipmem_agnus_wput2(dstp, blt_info.bltddat);
 			//if (dodst) SAER_Memory_chipPut16_indirect(dstp, blt_info.bltddat);
 			if (dodst) {
+				if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 				MACHINE.ram[dstp] = blt_info.bltddat >> 8;
 				MACHINE.ram[dstp+1] = blt_info.bltddat & 0xff;
 			}
@@ -604,6 +609,7 @@ function SAEO_Blitter() {
 				return;
 			//SAEV_Custom_last_value = blt_info.bltddat; blitter writes are not stored
 			//SAER_Memory_chipPut16_indirect(bltdpt, blt_info.bltddat);
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(bltdpt);
 			MACHINE.ram[bltdpt] = blt_info.bltddat >> 8;
 			MACHINE.ram[bltdpt+1] = blt_info.bltddat & 0xff;
 		}
@@ -924,6 +930,7 @@ function SAEO_Blitter() {
 		//SAEV_Custom_last_value = d; blitter writes are not stored
 		//chipmem_agnus_wput2(bltdpt, d);
 		//SAER_Memory_chipPut16_indirect(bltdpt, d);
+		if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(bltdpt);
 		MACHINE.ram[bltdpt] = d >> 8;
 		MACHINE.ram[bltdpt+1] = d & 0xff;
 		ptr.val = bltdpt;
@@ -2146,6 +2153,7 @@ function SAEO_Blitter() {
 			for (i = 0; i < b.hblitsize; i++) {
 				var bltadat, srca;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -2156,6 +2164,7 @@ function SAEO_Blitter() {
 			if (ptd) ptd += b.bltdmod;
 		}
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -2171,6 +2180,7 @@ function SAEO_Blitter() {
 			for (i = 0; i < b.hblitsize; i++) {
 				var bltadat, srca;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -2181,6 +2191,7 @@ function SAEO_Blitter() {
 			if (ptd) ptd -= b.bltdmod;
 		}
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -2203,6 +2214,7 @@ function SAEO_Blitter() {
 				srca = (((preva << 16) | bltadat) >>> 0) >>> b.blitashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -2216,6 +2228,7 @@ function SAEO_Blitter() {
 		}
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -2238,6 +2251,7 @@ function SAEO_Blitter() {
 				srca = (((bltadat << 16) | preva) >>> 0) >>> b.blitdownashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -2251,6 +2265,7 @@ function SAEO_Blitter() {
 		}
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -2279,6 +2294,7 @@ function SAEO_Blitter() {
 				srca = (((preva << 16) | bltadat) >>> 0) >>> b.blitashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -2294,6 +2310,7 @@ function SAEO_Blitter() {
 		b.bltbhold = srcb;
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -2322,6 +2339,7 @@ function SAEO_Blitter() {
 				srca = (((bltadat << 16) | preva) >>> 0) >>> b.blitdownashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -2337,6 +2355,7 @@ function SAEO_Blitter() {
 		b.bltbhold = srcb;
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -2363,6 +2382,7 @@ function SAEO_Blitter() {
 				srca = (((preva << 16) | bltadat) >>> 0) >>> b.blitashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -2376,6 +2396,7 @@ function SAEO_Blitter() {
 		}
 		b.bltbhold = srcb;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -2402,6 +2423,7 @@ function SAEO_Blitter() {
 				srca = (((bltadat << 16) | preva) >>> 0) >>> b.blitdownashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -2415,6 +2437,7 @@ function SAEO_Blitter() {
 		}
 		b.bltbhold = srcb;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -2443,6 +2466,7 @@ function SAEO_Blitter() {
 				srca = (((preva << 16) | bltadat) >>> 0) >>> b.blitashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -2458,6 +2482,7 @@ function SAEO_Blitter() {
 		b.bltbhold = srcb;
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -2486,6 +2511,7 @@ function SAEO_Blitter() {
 				srca = (((bltadat << 16) | preva) >>> 0) >>> b.blitdownashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -2501,6 +2527,7 @@ function SAEO_Blitter() {
 		b.bltbhold = srcb;
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -2527,6 +2554,7 @@ function SAEO_Blitter() {
 				srca = (((preva << 16) | bltadat) >>> 0) >>> b.blitashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -2540,6 +2568,7 @@ function SAEO_Blitter() {
 		}
 		b.bltbhold = srcb;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -2566,6 +2595,7 @@ function SAEO_Blitter() {
 				srca = (((bltadat << 16) | preva) >>> 0) >>> b.blitdownashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -2579,6 +2609,7 @@ function SAEO_Blitter() {
 		}
 		b.bltbhold = srcb;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -2607,6 +2638,7 @@ function SAEO_Blitter() {
 				srca = (((preva << 16) | bltadat) >>> 0) >>> b.blitashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -2622,6 +2654,7 @@ function SAEO_Blitter() {
 		b.bltbhold = srcb;
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -2650,6 +2683,7 @@ function SAEO_Blitter() {
 				srca = (((bltadat << 16) | preva) >>> 0) >>> b.blitdownashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -2665,6 +2699,7 @@ function SAEO_Blitter() {
 		b.bltbhold = srcb;
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -2693,6 +2728,7 @@ function SAEO_Blitter() {
 				srca = (((preva << 16) | bltadat) >>> 0) >>> b.blitashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -2708,6 +2744,7 @@ function SAEO_Blitter() {
 		b.bltbhold = srcb;
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -2736,6 +2773,7 @@ function SAEO_Blitter() {
 				srca = (((bltadat << 16) | preva) >>> 0) >>> b.blitdownashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -2751,6 +2789,7 @@ function SAEO_Blitter() {
 		b.bltbhold = srcb;
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -2779,6 +2818,7 @@ function SAEO_Blitter() {
 				srca = (((preva << 16) | bltadat) >>> 0) >>> b.blitashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -2794,6 +2834,7 @@ function SAEO_Blitter() {
 		b.bltbhold = srcb;
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -2822,6 +2863,7 @@ function SAEO_Blitter() {
 				srca = (((bltadat << 16) | preva) >>> 0) >>> b.blitdownashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -2837,6 +2879,7 @@ function SAEO_Blitter() {
 		b.bltbhold = srcb;
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -2865,6 +2908,7 @@ function SAEO_Blitter() {
 				srca = (((preva << 16) | bltadat) >>> 0) >>> b.blitashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -2880,6 +2924,7 @@ function SAEO_Blitter() {
 		b.bltbhold = srcb;
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -2908,6 +2953,7 @@ function SAEO_Blitter() {
 				srca = (((bltadat << 16) | preva) >>> 0) >>> b.blitdownashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -2923,6 +2969,7 @@ function SAEO_Blitter() {
 		b.bltbhold = srcb;
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -2951,6 +2998,7 @@ function SAEO_Blitter() {
 				srca = (((preva << 16) | bltadat) >>> 0) >>> b.blitashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -2966,6 +3014,7 @@ function SAEO_Blitter() {
 		b.bltbhold = srcb;
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -2994,6 +3043,7 @@ function SAEO_Blitter() {
 				srca = (((bltadat << 16) | preva) >>> 0) >>> b.blitdownashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -3009,6 +3059,7 @@ function SAEO_Blitter() {
 		b.bltbhold = srcb;
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -3037,6 +3088,7 @@ function SAEO_Blitter() {
 				srca = (((preva << 16) | bltadat) >>> 0) >>> b.blitashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -3052,6 +3104,7 @@ function SAEO_Blitter() {
 		b.bltbhold = srcb;
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -3080,6 +3133,7 @@ function SAEO_Blitter() {
 				srca = (((bltadat << 16) | preva) >>> 0) >>> b.blitdownashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -3095,6 +3149,7 @@ function SAEO_Blitter() {
 		b.bltbhold = srcb;
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -3112,6 +3167,7 @@ function SAEO_Blitter() {
 				var bltadat, srca;
 				if (ptc) { srcc = (MACHINE.ram[ptc] << 8) | MACHINE.ram[ptc + 1]; ptc += 2; }
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -3124,6 +3180,7 @@ function SAEO_Blitter() {
 		}
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -3141,6 +3198,7 @@ function SAEO_Blitter() {
 				var bltadat, srca;
 				if (ptc) { srcc = (MACHINE.ram[ptc] << 8) | MACHINE.ram[ptc + 1]; ptc -= 2; }
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -3153,6 +3211,7 @@ function SAEO_Blitter() {
 		}
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -3181,6 +3240,7 @@ function SAEO_Blitter() {
 				srca = (((preva << 16) | bltadat) >>> 0) >>> b.blitashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -3196,6 +3256,7 @@ function SAEO_Blitter() {
 		b.bltbhold = srcb;
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -3224,6 +3285,7 @@ function SAEO_Blitter() {
 				srca = (((bltadat << 16) | preva) >>> 0) >>> b.blitdownashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -3239,6 +3301,7 @@ function SAEO_Blitter() {
 		b.bltbhold = srcb;
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -3267,6 +3330,7 @@ function SAEO_Blitter() {
 				srca = (((preva << 16) | bltadat) >>> 0) >>> b.blitashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -3282,6 +3346,7 @@ function SAEO_Blitter() {
 		b.bltbhold = srcb;
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -3310,6 +3375,7 @@ function SAEO_Blitter() {
 				srca = (((bltadat << 16) | preva) >>> 0) >>> b.blitdownashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -3325,6 +3391,7 @@ function SAEO_Blitter() {
 		b.bltbhold = srcb;
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -3346,6 +3413,7 @@ function SAEO_Blitter() {
 					prevb = bltbdat;
 				}
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -3358,6 +3426,7 @@ function SAEO_Blitter() {
 		}
 		b.bltbhold = srcb;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -3379,6 +3448,7 @@ function SAEO_Blitter() {
 					prevb = bltbdat;
 				}
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -3391,6 +3461,7 @@ function SAEO_Blitter() {
 		}
 		b.bltbhold = srcb;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -3419,6 +3490,7 @@ function SAEO_Blitter() {
 				srca = (((preva << 16) | bltadat) >>> 0) >>> b.blitashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -3434,6 +3506,7 @@ function SAEO_Blitter() {
 		b.bltbhold = srcb;
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -3462,6 +3535,7 @@ function SAEO_Blitter() {
 				srca = (((bltadat << 16) | preva) >>> 0) >>> b.blitdownashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -3477,6 +3551,7 @@ function SAEO_Blitter() {
 		b.bltbhold = srcb;
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -3505,6 +3580,7 @@ function SAEO_Blitter() {
 				srca = (((preva << 16) | bltadat) >>> 0) >>> b.blitashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -3520,6 +3596,7 @@ function SAEO_Blitter() {
 		b.bltbhold = srcb;
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -3548,6 +3625,7 @@ function SAEO_Blitter() {
 				srca = (((bltadat << 16) | preva) >>> 0) >>> b.blitdownashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -3563,6 +3641,7 @@ function SAEO_Blitter() {
 		b.bltbhold = srcb;
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -3591,6 +3670,7 @@ function SAEO_Blitter() {
 				srca = (((preva << 16) | bltadat) >>> 0) >>> b.blitashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -3606,6 +3686,7 @@ function SAEO_Blitter() {
 		b.bltbhold = srcb;
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -3634,6 +3715,7 @@ function SAEO_Blitter() {
 				srca = (((bltadat << 16) | preva) >>> 0) >>> b.blitdownashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -3649,6 +3731,7 @@ function SAEO_Blitter() {
 		b.bltbhold = srcb;
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -3669,6 +3752,7 @@ function SAEO_Blitter() {
 				srca = (((preva << 16) | bltadat) >>> 0) >>> b.blitashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -3680,6 +3764,7 @@ function SAEO_Blitter() {
 			if (ptd) ptd += b.bltdmod;
 		}
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -3700,6 +3785,7 @@ function SAEO_Blitter() {
 				srca = (((bltadat << 16) | preva) >>> 0) >>> b.blitdownashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -3711,6 +3797,7 @@ function SAEO_Blitter() {
 			if (ptd) ptd -= b.bltdmod;
 		}
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -3733,6 +3820,7 @@ function SAEO_Blitter() {
 				srca = (((preva << 16) | bltadat) >>> 0) >>> b.blitashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -3746,6 +3834,7 @@ function SAEO_Blitter() {
 		}
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -3768,6 +3857,7 @@ function SAEO_Blitter() {
 				srca = (((bltadat << 16) | preva) >>> 0) >>> b.blitdownashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -3781,6 +3871,7 @@ function SAEO_Blitter() {
 		}
 		b.bltcdat = srcc;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -3807,6 +3898,7 @@ function SAEO_Blitter() {
 				srca = (((preva << 16) | bltadat) >>> 0) >>> b.blitashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -3820,6 +3912,7 @@ function SAEO_Blitter() {
 		}
 		b.bltbhold = srcb;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}
@@ -3846,6 +3939,7 @@ function SAEO_Blitter() {
 				srca = (((bltadat << 16) | preva) >>> 0) >>> b.blitdownashift;
 				preva = bltadat;
 				if (dstp) {
+					if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 					MACHINE.ram[dstp] = dstd >> 8;
 					MACHINE.ram[dstp + 1] = dstd & 0xff;
 				}
@@ -3859,6 +3953,7 @@ function SAEO_Blitter() {
 		}
 		b.bltbhold = srcb;
 		if (dstp) {
+			if (DebugChecks.zones.length) DebugChecks.onBlitterWrite(dstp);
 			MACHINE.ram[dstp] = dstd >> 8;
 			MACHINE.ram[dstp + 1] = dstd & 0xff;
 		}

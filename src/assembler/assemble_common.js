@@ -113,12 +113,33 @@ function asmbl_isEffectiveAddress(_arg) {
     return false;
 }
 
+// Tells if a PC-relative argument is encoded like on a real 68000: 16 bits distance, or 8 bits with an index register.
+// When the data is stored far after the code (data_in_code_section : false), it can be out of reach: a 32 bits address is stored instead
+function asmbl_isShortPC(_arg) {
+  if (!_arg.pcRel) return false;
+  if (ASSEMBLER_CONFIG.data_in_code_section) return true;
+  return ASSEMBLER_CURLINE && (ASSEMBLER_CURLINE.instr == 'JMP' || ASSEMBLER_CURLINE.instr == 'JSR');
+}
+
+// $70.w or $ffff8240.w: the address is stored in 16 bits, and extended by the CPU
+function asmbl_isAbsShort(_arg) {
+  if (_arg.type != 'adrs' || _arg.pcRel || !/\.W$/i.test(_arg.str)) return false;
+  return (((_arg.value << 16) >> 16) & 0xffffff) == (_arg.value & 0xffffff);
+}
+
   function asmbl_setMode(_arg, _op, _sft, _bitCount, _ret = null) {
     let ret = _ret;
     if (ret == null) ret = {op : _op, byteData:[]};
     let _msk = (1<<_bitCount)-1;
     _msk <<= _sft;
     if ((_op & _msk) != 0) return asmbl_modeError("opcode already has MODE set");
+    if (asmbl_isShortPC(_arg)) { // the distance is computed by solvePCRelative() when all the addresses are known
+      CODERPARSER_SINGLETON.labelToAddress.push({l:ASSEMBLER_CURLINE, dataStart:ret.byteData.length, dataLen:2, arg:_arg, pcRel:true});
+      ret.byteData.push(0xde);
+      ret.byteData.push(0xad);
+      ret.op = _op | (OP_MODE_PC_DISP << _sft);
+      return ret;
+    }
     switch(_arg.type) {
         case 'imm':
             ret.op = _op | 0b111100;
@@ -144,6 +165,8 @@ function asmbl_isEffectiveAddress(_arg) {
             let indRegCode = asmbl_getRegisterAsmCode(_arg.indTab, _arg.indInd);
             if (indRegCode<8)
               indRegCode <<= 4;
+            if (_arg.indLong)
+              indRegCode |= 0x08; // Xn.l
             ret.byteData.push(indRegCode);
             ret.byteData.push(dispval);
             ret.op = _op | (OP_MODE_AD_IND << _sft);
@@ -164,9 +187,6 @@ function asmbl_isEffectiveAddress(_arg) {
             }
             ret.op = _op | (mode << _sft); return ret;
           }
-          // not yet covered
-          // const OP_MODE_PC_DISP = 0b111;      // (Dn.w,PC)
-          // const OP_MODE_PC_IND  = 0b111;      // (Dn.b,PC,Xn)
         break;
         case 'reg':
           if (_arg.tab == regs.d) {
@@ -177,6 +197,12 @@ function asmbl_isEffectiveAddress(_arg) {
           }
         return ret;
         case 'adrs':
+            if (asmbl_isAbsShort(_arg)) {
+              ret.byteData.push((_arg.value>>8)&0xff);
+              ret.byteData.push(_arg.value&0xff);
+              ret.op =  _op | (0b111 << _sft); // the register number is 0, see asmbl_setAdrsReg03/93
+              return ret;
+            }
             ret.byteData.push((_arg.value>>24)&0xff);
             ret.byteData.push((_arg.value>>16)&0xff);
             ret.byteData.push((_arg.value>>8)&0xff);
@@ -261,6 +287,8 @@ function asmbl_setAdrsReg03(_arg, _op) {
             return _op | _arg.ind;
         else asmbl_error("asmbl_setAdrsReg03: bad address register index: " + _arg.ind);
     } else {
+        if (asmbl_isShortPC(_arg)) return _op | (_arg.indReg ? 0b011 : 0b010);
+        if (asmbl_isAbsShort(_arg)) return _op;
         if ((_arg.type == 'adrs') || (_arg.type == 'labl')) {
             return _op | 1;
         }
@@ -275,6 +303,7 @@ function asmbl_setAdrsReg93(_arg, _op) {
             return _op | (_arg.ind << 9);
         else asmbl_error("asmbl_setAdrsReg93: bad address register index: " + _arg.ind);
     } else {
+      if (asmbl_isAbsShort(_arg)) return _op;
       if ((_arg.type == 'adrs') || (_arg.type == 'labl')) {
         return _op | (1<<9);
         }

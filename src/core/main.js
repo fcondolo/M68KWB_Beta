@@ -30,13 +30,12 @@ var MODAL_closeCallback = null;
 var PAUSED = false;
 
 var cvs, ctx, smallRenderCtx, smallRenderCvs;
-var WAITING_USERINPUT = false;
 
 var play = true;
 
 let DisplayWindowStart_x = 0;
 let DisplayWindowStart_y = 0;
-let DisplayWindowStop_x = 319;
+let DisplayWindowStop_x = 1000;
 let DisplayWindowStop_y = 255;
 
 var CANVAS_DISPLAY_WIDTH = SIMU_DEFAULT_WIDTH;
@@ -87,119 +86,94 @@ function get2DContext(_cvs) {
  return c;
 }
 
-function main_updateAsmOnly() {
-  execCPU();
-}
-
-function main_doInit() {
+// First task: what is executed once
+function* main_init() {
   MYFX.SYS_initialized = true;
   MYFX.updatedFramesCount = 0;
-  try {
-    if (MYFX.FX_Init)
-      MYFX.FX_Init();
-    if (FX_INFO.asmInit)
-      invoke68K(FX_INFO.asmInit);
-  } catch (err) {
-    if (err.message == "WAITING_USERINPUT") {
-      WATCHES.update();
-      return; // just waiting for the user to press the trace key, don't execute JS further
+  if (DEBUGGER_PAUSEUPDATE) RUN.breakIn();
+  if (MYFX.FX_Init) yield* main_callFX('FX_Init');
+  if (FX_INFO.asmInit) yield* invoke68K_task(FX_INFO.asmInit);
+}
+
+// Calls a function of the FX, converted or not
+function* main_callFX(_name, ..._args) {
+  const v = MYFX[_name](..._args);
+  return FXRunner.isTask(v) ? yield* v : v;
+}
+
+// One frame of the FX. It can be suspended at each "yield", when the program is paused: see Runner.js
+function* main_frame() {
+  if (PROFILER.on) PROFILER.frame();
+  if (DEBUGGER_SHOWCPUCYCLES) M68K_CYCLES = 0;
+  if (SOUND.on) SOUND.beginFrame();
+  if ((!MACHINE) || (!MACHINE.stop)) {
+    if (DEBUGGER_PAUSEUPDATE) RUN.breakIn();
+    MYFX.updateInvokedAsm = false;
+    ctx.save();
+    ctx.translate(SIMU_START_BITPLANE, DisplayWindowStart_y);
+    try {
+      if (MYFX.FX_Update) yield* main_callFX('FX_Update');
+    } finally {
+      ctx.restore();
     }
-    let msg = "Exception occurred while initializing the FX:\n" + err.message;
-    if (err.stack) msg += "\ncallstack:\n" + err.stack;
-    main_Alert(msg, false, true);
+    if (FX_INFO.asmUpdate) yield* invoke68K_task(FX_INFO.asmUpdate);
+
+    if ((!MYFX.updateInvokedAsm || (SOUND.on && SOUND.vblPending)) && FX_INFO.source) { // do not call if no asm at all. With sound: each frame has its VBL
+      M68K_INTERRUPT_COUNTER += 4; // simulate some 4 cycles instruction
+      if (CPU_EvaluateVBL(null) && M68K_INTERRUPT_STATE) { // need to update something with the CPU at every frame, otherwise interrupts won' trigger (especially vbl)
+        DEBUGGER_insideInvoke = "VBL"; // only if the program has a VBL routine, else the CPU would execute anything
+        yield* CPU_task();
+      }
+    }
+    MYFX.updatedFramesCount++;
   }
+  if (DEBUGGER_SHOWCPUCYCLES) {
+    if (M68K_MINCYCLES == -1 || M68K_CYCLES < M68K_MINCYCLES) M68K_MINCYCLES = M68K_CYCLES;
+    if (M68K_MAXCYCLES == -1 || M68K_CYCLES > M68K_MAXCYCLES) M68K_MAXCYCLES = M68K_CYCLES;
+    ShowDebugLog("cycles: " + M68K_CYCLES + "<br>min: " + M68K_MINCYCLES + "<br>max: " + M68K_MAXCYCLES);
+  }
+  BENCHMARKS.update();
+
+  if (MACHINE.displayTask) yield* MACHINE.displayTask();
+  else MACHINE.customUpdate();
+  if (SOUND.on) SOUND.endFrame();
+
+  if (MYFX.FX_DrawDebug) {
+    BACKBUF_CTX.save();
+    BACKBUF_CTX.translate(DEBUGPRIM.startScreenX, DEBUGPRIM.startScreenY);
+    try { yield* main_callFX('FX_DrawDebug', BACKBUF_CTX); }
+    finally { BACKBUF_CTX.restore(); }
+  }
+
+  DEBUGPRIM.draw(BACKBUF_CTX);
+  imgDataToScreen();
 }
 
 function main_mainLoop() {
   if (M68KWB_STOPALL)
     return;
 
-  if (PAUSED || WAITING_USERINPUT) {
+  if (PAUSED || RUN.isWaiting()) {
     WATCHES.update();
     return;
   }
 
-  // Handle case when user is tracing asm code
-  if (DEBUGGER_insideInvoke && !MACHINE.stop) {
-    console.log("inside invoke: " + DEBUGGER_insideInvoke);
-    try {
-      main_updateAsmOnly(); // tracing code
-      if (DEBUGGER_QueryDisplayRefresh) {
-        DEBUGGER_QueryDisplayRefresh = false;
-        MACHINE.customUpdate();
-      }
-    } catch (err) {
-      if (err.message == "WAITING_USERINPUT")  {
-        WATCHES.update();
-        //console.log("main_updateAsmOnly - waiting for the user to trace. don't execute further");
-        return; // just waiting for the user to trace. don't execute further
-      }
-      main_Alert("Exception occurred while tracing assembler: " + err.message);
-    }
-    WATCHES.update();
-    return;
+  let action = "executing";
+  if (!RUN.task) {
+    if (!play) return;
+    action = MYFX.SYS_initialized ? "updating" : "initializing";
+    RUN.task = MYFX.SYS_initialized ? main_frame() : main_init();
   }
-
-  if (play) {
-    // Handle case when FX has not yet been initialized
-    if (!MYFX.SYS_initialized) {
-        main_doInit();
-      WATCHES.update();
-        return;
-    }
-
-    // Handle classic FX update case
-    ctx.save();
-    ctx.translate(SIMU_START_BITPLANE, DisplayWindowStart_y);   
-    if (DEBUGGER_SHOWCPUCYCLES) M68K_CYCLES = 0;
-    if ((!MACHINE) || (!MACHINE.stop)) {
-      try {
-        MYFX.updateInvokedAsm = false;
-        if (MYFX.FX_Update)
-          MYFX.FX_Update();
-        if (FX_INFO.asmUpdate)
-          invoke68K(FX_INFO.asmUpdate);
-
-        if (!DEBUGGER_insideInvoke && !MYFX.updateInvokedAsm && FX_INFO.source) { // do not call if no asm at all
-          M68K_INTERRUPT_COUNTER += 4; // simulate some 4 cycles instruction
-          if (CPU_EvaluateVBL(null)) // need to update something with the CPU at every frame, otherwise interrupts won' trigger (especially vbl)
-            DEBUGGER_insideInvoke = "VBL";
-        }
-        MYFX.updatedFramesCount++;
-      } catch (err) {
-        if (err.message == "WAITING_USERINPUT") {
-          WATCHES.update();
-          //console.log("MYFX.FX_Update() - waiting for the user to trace. don't execute JS further");
-          return; // just waiting for the user to press the trace key, don't execute JS further
-        } {
-          let msg = "Exception occurred while updating the FX:\n" + err.message;
-          msg += "\ncallstack:\n" + err.stack;
-          main_Alert(msg, false, true);
-        }
-      }
-    } 
-    if (DEBUGGER_SHOWCPUCYCLES) {
-      if (M68K_MINCYCLES == -1 || M68K_CYCLES < M68K_MINCYCLES) M68K_MINCYCLES = M68K_CYCLES;
-      if (M68K_MAXCYCLES == -1 || M68K_CYCLES > M68K_MAXCYCLES) M68K_MAXCYCLES = M68K_CYCLES;
-      ShowDebugLog("cycles: " + M68K_CYCLES + "<br>min: " + M68K_MINCYCLES + "<br>max: " + M68K_MAXCYCLES);
-    }
-    BENCHMARKS.update();
-
-    ctx.restore();
-    MACHINE.customUpdate();
-
-    if (MYFX.FX_DrawDebug) {
-      BACKBUF_CTX.save();    
-      BACKBUF_CTX.translate(DEBUGPRIM.startScreenX, DEBUGPRIM.startScreenY);
-      MYFX.FX_DrawDebug(BACKBUF_CTX);
-      BACKBUF_CTX.restore();
-    }
-
-    DEBUGPRIM.draw(BACKBUF_CTX);
-    imgDataToScreen();
-
-    WATCHES.update();
+  if (!DEBUGGER_tracing) JSTRACE.hide();
+  try {
+    RUN.advance(); // until the end of the frame, or until the program is paused
+  } catch (err) {
+    let msg = "Exception occurred while " + action + " the FX:\n" + err.message;
+    if (err.stack) msg += "\ncallstack:\n" + err.stack;
+    main_Alert(msg, false, true);
   }
+  if (RUN.waiting == 'asm') JSTRACE.show(); // the JavaScript that called this asm
+  WATCHES.update();
 }
 
 
@@ -219,6 +193,8 @@ function main_startAll() {
   if (FX_INFO.hasAudio) {
     try {
       new Audio();
+      SOUND.start();
+      SOUND.connect(AUDIO_SINGLETON.audioCtx).catch(e => main_Alert("Could not start the sound:\n" + e, false, true));
     } catch(e) {
       main_Alert("Could not create Audio:\n" + e);
     }
@@ -241,7 +217,8 @@ function main_startAll() {
         return;
       }
     }
-    main_mainLoop();
+    if (SOUND.on) SOUND.pace(main_mainLoop);
+    else main_mainLoop();
     if (!M68KWB_STOPALL)
       rAF_ID = requestAnimationFrame(rAFCallback);
   }
@@ -306,6 +283,36 @@ function failedStartingFX(_fxName) {
   document.getElementById("searchfx").focus();
 }
 
+// Values of config.js for a single FX, from its fields 'config' and 'watchdog' in user_fx.js:
+// config: { ASSEMBLER_CONFIG: { check_branch_size: false }, OCS_CONFIG: { RAMSIZE: 1024*1024 } }
+// Lists (defines, overrideIncludes) are added to the ones of config.js, everything else replaces the value of config.js
+let main_configUndo = []; // when another FX is chosen without loading the page again
+function main_applyFXConfig(_fx) {
+  while (main_configUndo.length) main_configUndo.pop()();
+  const set = (section, key, value) => {
+    const previous = section[key];
+    main_configUndo.push(() => { section[key] = previous; });
+    section[key] = value;
+  };
+  const sections = { ASSEMBLER_CONFIG, DEBUGGER_CONFIG, CPU_CONFIG, OCS_CONFIG, ST_CONFIG, STE_CONFIG, SOUND_CONFIG };
+  for (const name in _fx.config || {}) {
+    const section = sections[name];
+    if (!section) {
+      main_Alert("user_fx.js, FX '" + _fx.fxName + "': unknown section '" + name + "' in 'config'. Known sections: " + Object.keys(sections).join(", "));
+      continue;
+    }
+    for (const key in _fx.config[name]) {
+      if (section[key] === undefined) {
+        main_Alert("user_fx.js, FX '" + _fx.fxName + "': unknown option '" + key + "' in 'config." + name + "'. See config.js");
+        continue;
+      }
+      const value = _fx.config[name][key];
+      set(section, key, Array.isArray(section[key]) ? section[key].concat(value) : value);
+    }
+  }
+  if (_fx.watchdog !== undefined) set(CPU_CONFIG, 'watchdog_maxInstr', _fx.watchdog);
+}
+
 function main_startChosenFx(_fxName) {
   hideModalBox();
 
@@ -334,6 +341,8 @@ function main_startChosenFx(_fxName) {
   if (!FX_INFO) {
     return failedStartingFX(_fxName);
   }
+
+  main_applyFXConfig(FX_INFO);
 
   if (FX_INFO.js)
     loadScript(FX_INFO.js);
@@ -434,6 +443,7 @@ function main_onload() {
     ShowDebugLog("<b>VSCode Extension mode</b><br>Start debugging a .js, .s or .asm file<br>or set VSCODE_CONFIG.AUTO_CONNECT to false in <i>config.js</i> to exit that mode.");
     if (pluginInterfaceSingleton == null) new PluginInterface();
       pluginInterfaceSingleton.connect();
+    if (MCP_LINK) MCP_LINK.startRequestedFX();
     return;
   }
   for (let i = 0; i < user_fx.length; i++) {
@@ -591,6 +601,8 @@ function onNewRunningSpeed(_forceVal) {
 
 
 function imgDataToScreen(imagedata) {
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0); // the FX may be paused in the middle of its drawing
   ctx.imageSmoothingEnabled = false;
   BACKBUF_CTX.font = "20px Arial";
   switch (FX_INFO.platform) {
@@ -602,10 +614,13 @@ function imgDataToScreen(imagedata) {
       BACKBUF_CTX.fillText(FX_INFO.fxName,100,300);
     break;
   }
-  if (CANVAS_SCALE == 100)
+  const isAmigaHires = FX_INFO.platform == 'OCS' && AMIGA_screenScaleX == 2;
+  if (isAmigaHires && CANVAS_DISPLAY_WIDTH < BACKBUF_CVS.width) ctx.imageSmoothingEnabled = true; // not enough pixels to show high resolution: mix them
+  if (CANVAS_SCALE == 100 && !isAmigaHires)
     ctx.drawImage(BACKBUF_CVS, 0, 0);
   else
     ctx.drawImage(BACKBUF_CVS, 0, 0, BACKBUF_CVS.width, BACKBUF_CVS.height, 0, 0, CANVAS_DISPLAY_WIDTH, CANVAS_DISPLAY_HEIGHT);
+  ctx.restore();
 
     smallRenderCtx.drawImage(BACKBUF_CVS, 0, 0, BACKBUF_CVS.width, BACKBUF_CVS.height, 0, 0, smallRenderCvs.width, smallRenderCvs.height);
 }
@@ -665,7 +680,7 @@ function main_Alert(_msg, _makeLastMsg = false, _skipAsm = false) {
       if ((typeof PARSER_lines !== 'undefined') && PARSER_lines && ASMBL_ADRSTOLINE) 
         curLine = PARSER_lines[ASMBL_ADRSTOLINE[M68K_IP]];
       if (curLine) {
-        _msg += "<br>in file: " + curLine.path + "<br>at line: " + curLine.line;
+        _msg += "<br>in file: " + curLine.path + "<br>at line: " + (curLine.line + 1);
       }
     }
     const l = DBGCTX.length;
@@ -738,6 +753,15 @@ function getDebugLogString() {
   return document.getElementById('liner').innerHTML;
 }
 
+// Closes the box, then calls its callback. The callback can open another box, which has its own callback:
+// that's why MODAL_closeCallback is cleared before the call
+function closeModalBox() {
+  document.getElementById("myModal").style.display = "none";
+  const callback = MODAL_closeCallback;
+  MODAL_closeCallback = null;
+  if (callback) callback();
+}
+
 function showModalBox(_content, _closeCallback=null) {
   // Get the modal
   var modal = document.getElementById("myModal");
@@ -764,30 +788,14 @@ function showModalBox(_content, _closeCallback=null) {
   modal.style.display = "block";
 
   // When the user clicks on <span> (x), close the modal
-  span.onclick = function() {
-    modal.style.display = "none";
-    if (MODAL_closeCallback) {
-      MODAL_closeCallback();
-      MODAL_closeCallback = null;
-    }
-  }
-
-  closeb.onclick = function() {
-    modal.style.display = "none";
-    if (MODAL_closeCallback) {
-      MODAL_closeCallback();
-      MODAL_closeCallback = null;
-    }
-  }
+  span.onclick = closeModalBox;
+  closeb.onclick = closeModalBox;
 
 
 
   // When the user clicks anywhere outside of the modal, close it
   window.onclick = function(event) {
-    if (event.target == modal) {
-      modal.style.display = "none";
-      if (_closeCallback) _closeCallback();
-    }
+    if (event.target == modal) closeModalBox();
   }  
 }
 
@@ -926,7 +934,7 @@ function main_onFXJSLoaded() {
   new M68K_TimeMachine();
   new DebugPrimitives();
   
-  DEBUGGER_AllocsList.push({ label: "Code Section", adrs: 0, size: ASSEMBLER_CONFIG.CPU_CODE_SECTION_BYTES });
+  DEBUGGER_AllocsList.push({ label: "Code Section", adrs: 0, size: MACHINE.codeSectionEnd });
 
   // now that machine is started, we can create the backbuff of the right resolution
   BACKBUF_CVS = document.getElementById('backBuffer');
@@ -977,6 +985,7 @@ function main_onFXJSLoaded() {
 
   if (CODERPARSER_SINGLETON)  // some FX have no asm
     invoke68K("M68KWB_TargetPlatformInit");
+  else if (pluginInterfaceSingleton) pluginInterfaceSingleton.codeParserIsReady();
 
   if (FX_INFO.clickToStart || FX_INFO.hasAudio)
     showModalBox("close (or click outside) to start", main_startAll);
@@ -987,8 +996,32 @@ function main_onFXJSLoaded() {
 }
 
 
-function loadScript(file) {
+// Loads the JavaScript of the FX, and converts it so that it can be paused: see JSConverter.js
+async function loadScript(file) {
   const newScript = document.createElement('script');
+  let source = null;
+  try {
+    const response = await fetch(file, { cache: 'no-cache' });
+    if (response.ok) source = await response.text();
+  } catch (err) { } // page opened without a web server: use the original script
+
+  if (source !== null) {
+    try {
+      const traced = JSTracer.isWanted();
+      const converted = JSConverter.convert(source, { trace: traced });
+      JSTRACE.load(file, source, converted, traced);
+      if (converted.refused.length)
+        console.log("JavaScript functions that can't be paused:\n" + converted.refused.join("\n"));
+      newScript.textContent = converted.code + "\n//# sourceURL=" + new URL(file, window.location.href).href;
+      document.head.appendChild(newScript); // executed at once
+      main_onFXJSLoaded();
+      return;
+    } catch (err) {
+      if (!(err instanceof SyntaxError)) throw err;
+      console.warn(file + " can't be converted: " + err.message); // the browser will display the error, with its line
+    }
+  }
+
   newScript.setAttribute('src', file);
   newScript.setAttribute('async', 'true');
 

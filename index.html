@@ -27,11 +27,19 @@
   <script src='config.js'></script>
   <script src='user_fx.js'></script>
   <script src='src/API_CHANGE.js'></script>
+  <script src='third-party/acorn/acorn.js'></script>
   <script src='src/core/StringUtils.js'></script>
+  <script src='src/core/Runner.js'></script>
+  <script src='src/core/JSConverter.js'></script>
+  <script src='src/core/JSTracer.js'></script>
   <script src='src/core/debugger.js'></script>
+  <script src='src/core/DebugTools.js'></script>
+  <script src='src/core/DebugChecks.js'></script>
+  <script src='src/core/Profiler.js'></script>
   <script src='src/core/machine.js'></script>
   <script src='src/core/debugPrimitives.js'></script>
   <script src='src/core/m68k.js'></script>
+  <script src='src/core/m68kCycles.js'></script>
   <script src='src/core/TimeMachine.js'></script>
   <script src='src/core/Watches.js'></script>
   <script src='src/core/Benchmark.js'></script>
@@ -40,11 +48,14 @@
   <script src='src/core/StringParser.js'></script>
   <script src='src/core/CodeParser.js'></script>
   <script src='src/core/audio.js'></script>
+  <script src='src/core/SoundChips.js'></script>
+  <script src='src/core/Sound.js'></script>
   <script src='src/core/ChainPlayer.js'></script>
   <script src='src/core/main.js'></script>
   <script src='src/misc/Int8ToWAV.js'></script>
   <script src='src/misc/JS_ASM_Tools.js'></script>
   <script src='PluginInterface.js'></script>
+  <script src='src/misc/MCPLink.js'></script>
   
 
   <!-- ASSEMBLER / DISASSEMBLER -->
@@ -103,6 +114,8 @@
       onChange="onNewOutputResolution();" onInput="onNewOutputResolution();"><br>
     Speed: <input type="range" min="0" max="100" value="100" class="slider" id="runningSpeed"
       onChange="onNewRunningSpeed();" onInput="onNewRunningSpeed();">
+    <span id="soundPanel" style="display:none">Sound: <input type="range" min="0" max="100" value="70" class="slider" id="soundVolume"
+      onInput="SOUND.setVolume(this.value);"></span>
     <br>
     <button title="Time machine:  back" class="inset" onclick="TIME_MACHINE.traceBackwards();"><-<i class="fa fa-clock-o"></i></button>
     <button title="Time machine: forward" class="inset" onclick="TIME_MACHINE.traceForwards();">-><i class="fa fa-clock-o"></i></button>
@@ -120,6 +133,7 @@
         <option value="4">Small code window</option>
       </select>
     </div>
+    <div id="jsTracer" class="col_12" style="display:none"></div>
     <div id="debugger-left" class="col_8" style="overflow:auto; max-height:768px;"></div>
     <div id="rightPane" class="col_4" style="overflow:auto; max-height:768px;">
       <div id="registersDump"></div>

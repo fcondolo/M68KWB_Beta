@@ -108,6 +108,8 @@ function AMIGA_cls() {
         double      : double buffering (true/false, default: false)
         protected   : add allocated bitplanes to the protected "allowed RAM" system (default: false)
         cplistSize  : bytes allocated for copperlist. Default is 1024 
+        hires       : high resolution: 640 pixels, 4 bitplanes at most (true/false, default: false)
+        ham         : HAM mode, with 6 bitplanes (true/false, default: false). 6 bitplanes without HAM: extra half-brite
     }
     The following fields will be automatically added to the _params struct: {
         bplSize     : size of one bitplane in bytes
@@ -115,17 +117,19 @@ function AMIGA_cls() {
         alloc       : total amount of RAM allocated
         lineBytes   : size in bytes of a horizontal line
     }
-    @note       Only tested for low resolution 320x180 bitplanes, HAM/dual playfield/EHB not supported yet.
+    @note       Only tested for low resolution 320x180 bitplanes, dual playfield not supported yet.
     */
     function AMIGA_GetScreenHelper(_params) {
         if (!_params.bplCount) _params.bplCount = 1;
-        if (!_params.width) _params.width = 320;
+        if (!_params.width) _params.width = _params.hires ? 640 : 320;
         if (!_params.height) _params.height = 180;
         if (!_params.double) _params.double = false;
         if (!_params.protected) _params.protected = false;
         if (!_params.cplistSize) _params.cplistSize = 1024;
         if ((_params.width % 8) != 0) main_Alert("ERROR: AMIGA_GetScreenHelper called with a screen width that is not a multiple of 8");
+        if (_params.hires && _params.bplCount > 4) main_Alert("ERROR: AMIGA_GetScreenHelper: high resolution is limited to 4 bitplanes");
         _params.lineBytes = Math.floor(_params.width / 8);
+        bplHorizByteCount = _params.lineBytes; // used to draw before the first frame is displayed
         AMIGA_CURHELPER = _params;
     
         AMIGA_start();
@@ -143,6 +147,10 @@ function AMIGA_cls() {
         let diwStop = 0x00c1;
         let ddfStart = 0x0038;
         let ddfStop = 0x00d0;
+        if (_params.hires) {
+            ddfStart = 0x003c;
+            ddfStop = 0x00d4;
+        }
         // update values in case of 320x256
         if (_params.height == 256) {
             diwStart = 0x2c81;
@@ -188,7 +196,7 @@ function AMIGA_cls() {
         }
         // bitplane count
         w = MACHINE.setRAMValue(BPLCON0, w, 2);    
-        w = MACHINE.setRAMValue(0x1000 * _params.bplCount + 0x0200, w, 2);
+        w = MACHINE.setRAMValue(0x1000 * _params.bplCount + 0x0200 + (_params.hires ? 0x8000 : 0) + (_params.ham ? 0x0800 : 0), w, 2);
         // end coperlist
         _params.endOfCopperlist = w;
         w = MACHINE.setRAMValue(0xfffffffe, w, 4);
@@ -222,7 +230,7 @@ function AMIGA_cls() {
             AMIGA_Constants
         );
     
-        MACHINE.ramIndex = ASSEMBLER_CONFIG.CPU_CODE_SECTION_BYTES;
+        MACHINE.ramIndex = MACHINE.codeSectionEnd;
     
         AMIGA_started = true;
         CPU_isCustomAdrs    = custom_isCustomAdrs;
@@ -236,6 +244,7 @@ function AMIGA_cls() {
         CPU_CUSTOM_START    = AMIGA_CUSTOM_START;
         M68K_TICKS_PER_SECOND   = OCS_CONFIG.M68K_TICKS_PER_SECOND;
         M68K_TICKS_PER_FRAME = Math.floor(M68K_TICKS_PER_SECOND/50);
+        M68K_BUS_ALIGN = OCS_CONFIG.CPU_BUS_ALIGN || 2;
        
         SIMU_DEFAULT_WIDTH          = 368;      // max horiz pix in lowres (http://amigadev.elowar.com/read/ADCD_2.1/Hardware_Manual_guide/node0085.html) 
         PAL_VIDEO_LINES_COUNT       = 312;      // PAL lines (http://amigadev.elowar.com/read/ADCD_2.1/Hardware_Manual_guide/node0063.html)

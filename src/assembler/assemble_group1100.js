@@ -8,6 +8,7 @@ function assemble_group_1100(_l, w0, _out) {
     switch (_l.instr){
         case "EXG": {
             _l.instrSize = 4;
+            if (asmbl_argIsAdrsReg(_l.arg1) && asmbl_argIsDataReg(_l.arg2)) [_l.arg1, _l.arg2] = [_l.arg2, _l.arg1]; // exg a1,d3 is exg d3,a1
             w0 = 0b11000001<<8; // intentionally erases size.
             if (asmbl_argIsDataReg(_l.arg1) && asmbl_argIsDataReg(_l.arg2)) w0 |= 0b01000<<3;
             else if (asmbl_argIsAdrsReg(_l.arg1) && asmbl_argIsAdrsReg(_l.arg2)) w0 |= 0b01001<<3;
@@ -32,7 +33,7 @@ function assemble_group_1100(_l, w0, _out) {
                 _ret = wireByType03(_l.arg1, _ret, _l);
                 _ret = asmbl_setMode(_l.arg1, _ret.op, 3, 3, _ret);
                 if (_l.instrSize == 2) _ret.op |= 0b1<<6;
-                else _ret.op |= 0b10<<6;
+                else if (_l.instrSize == 4) _ret.op |= 0b10<<6; // .b: size bits are 00
             } else {
                 _ret.op = asmbl_setDataReg93(_l.arg1, _ret.op);
                 _ret = wireByType03(_l.arg2, _ret, _l);
@@ -57,7 +58,7 @@ function assemble_group_1100(_l, w0, _out) {
                 _ret = wireByType03(_l.arg1, _ret, _l);
                 _ret = asmbl_setMode(_l.arg1, _ret.op, 3, 3, _ret);
                 if (_l.instrSize == 2) _ret.op |= 0b1<<6;
-                else _ret.op |= 0b10<<6;
+                else if (_l.instrSize == 4) _ret.op |= 0b10<<6; // .b: size bits are 00
             } else {
                 _ret.op = asmbl_setDataReg93(_l.arg1, _ret.op);
                 _ret = wireByType03(_l.arg2, _ret, _l);

@@ -37,6 +37,7 @@ function group_1110_base(_l, w0, _out, _opCode) {
                 asmbl_syntaxError(_l,"syntax error: argument #1 must be between 1 and 8 (found: " + _l.arg1.value + ")", []);
                 return null;
             }
+            if (_l.arg1.value == 0) asmbl_warning(_l, "a shift by #0 does not exist: the real CPU shifts by 8");
             ret.op |= (_l.arg1.value & 7) << 9; // count
         } else {
             asmbl_syntaxError(_l,"syntax error", ["Dn,Dn","#<data>,Dn","ea"]);

@@ -453,9 +453,9 @@ class CodeStream {
             let disp = ext & 0xff;
             let indexer =  null;
             if (idx_is_a) {
-                indexer = new Indexer(IndexerType.AR, {reg: self.address_reg(idx), scale: scale});
+                indexer = new Indexer(IndexerType.AR, {reg: self.address_reg(idx), scale: scale, long: (ext & 0x800) != 0});
             } else {
-                indexer = new Indexer(IndexerType.DR, {reg: self.data_reg(idx), scale: scale});
+                indexer = new Indexer(IndexerType.DR, {reg: self.data_reg(idx), scale: scale, long: (ext & 0x800) != 0});
             }
 
             let displacement = new Displacement(OperandType.DISP, disp, 0, indexer, MemoryIndirection.NoIndirection);

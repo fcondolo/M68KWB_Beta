@@ -269,7 +269,23 @@ function writeMoveMRegList(table) {
 }
 
 
-function OperandToString(_operands, _index) {
+function dis_indexToString(_indexer) {
+    return (_indexer.type == IndexerType.DR ? "D" : "A") + _indexer.data.reg + (_indexer.data.long ? ".L" : ".W");
+}
+
+function dis_signed(_v, _bits) {
+    const shift = 32 - _bits;
+    return (_v << shift) >> shift;
+}
+
+function dis_signedToString(_v) {
+    return (_v < 0 ? "-$" : "$") + dis_wordToHexString(Math.abs(_v));
+}
+
+// _adrs: address of the instruction. When it is known, the text can be assembled again and has the same effect:
+// signed displacements, and absolute addresses for branches and PC-relative arguments. See reAssemble()
+function OperandToString(_operands, _index, _adrs = NaN, _size = 2) {
+    const knownAdrs = !isNaN(_adrs);
     const _o = _operands[_index];
     if (!_o) return;
     let ret = "";
@@ -277,10 +293,12 @@ function OperandToString(_operands, _index) {
         case OperandType.NoOperand: break;
         case OperandType.Implied: break;
         case OperandType.IMM8: ret += "#$" + dis_byteToHexString(_o.data); break;
-        case OperandType.IMM16: ret += "#$" + dis_wordToHexString(_o.data); break;
+        case OperandType.IMM16:
+            if (knownAdrs && _index == 0 && _operands[1] && _operands[1].type == OperandType.AR) ret += "#" + dis_signedToString(dis_signed(_o.data, 16)); // An: always extends the sign
+            else ret += "#$" + dis_wordToHexString(_o.data); break;
         case OperandType.IMM32: ret += "#$" + dis_longToHexString(_o.data, false); break;
         /// An absolute address, given as a sign-extended 16-bit value.
-        case OperandType.ABS16: ret += "$" + dis_wordToHexString(_o.data); break;
+        case OperandType.ABS16: if (knownAdrs) ret += "$" + dis_longToHexString(dis_signed(_o.data, 16)); else ret += "$" + dis_wordToHexString(_o.data); ret += ".W"; break;
         /// An absolute address, given as a full 32-bit value.
         case OperandType.ABS32: ret += "$" + dis_longToHexString(_o.data, false); break;
         /// A data register
@@ -298,17 +316,20 @@ function OperandToString(_operands, _index) {
         // data: {ofs:r, disp:simple_disp(displacement)}
         case OperandType.ARDISP:
             if (Number.isInteger(_o.data.disp.base_displacement)) {
-                ret += "$" + dis_wordToHexString(_o.data.disp.base_displacement);
+                if (knownAdrs) ret += dis_signedToString(dis_signed(_o.data.disp.base_displacement, 16));
+                else ret += "$" + dis_wordToHexString(_o.data.disp.base_displacement);
                 ret += "(A" + _o.data.reg + ")";
             } else {
                 if (_o.data.disp.base_displacement instanceof Displacement) {
-                    if (_o.data.disp.base_displacement.base_displacement)
+                    if (_o.data.disp.base_displacement.base_displacement && knownAdrs)
+                        ret += dis_signedToString(dis_signed(_o.data.disp.base_displacement.base_displacement, 8));
+                    else if (_o.data.disp.base_displacement.base_displacement)
                         ret += "$" + dis_wordToHexString(_o.data.disp.base_displacement.base_displacement);
                     ret += "(A" + _o.data.ofs;
                     if (_o.data.disp.base_displacement.indexer instanceof Indexer) {
                         switch (_o.data.disp.base_displacement.indexer.type) {
-                            case IndexerType.DR: ret += ",D" + _o.data.disp.base_displacement.indexer.data.reg + ".W"; break;
-                            case IndexerType.AR: ret += ",A" + _o.data.disp.base_displacement.indexer.data.reg + ".W"; break;
+                            case IndexerType.DR:
+                            case IndexerType.AR: ret += "," + dis_indexToString(_o.data.disp.base_displacement.indexer); break;
                             default: debugger; console.error("case not covered");
                         }
                     }
@@ -320,8 +341,19 @@ function OperandToString(_operands, _index) {
             break;
         /// Program counter indirect with displacement, e.g. `123(pc,d0)`
         case OperandType.PCDISP:
-            if (Number.isInteger(_o.data.disp.base_displacement)) {
-                ret += "$" + dis_wordToHexString(_o.data.disp.base_displacement);
+            const pcDisp = _o.data.disp.base_displacement;
+            if (_o.data.ofs !== undefined) { // PC-relative argument
+                let val = pcDisp, index = "";
+                if (pcDisp instanceof Displacement) {
+                    val = dis_signed(pcDisp.base_displacement, 8);
+                    index = "," + dis_indexToString(pcDisp.indexer);
+                } else val = dis_signed(pcDisp, 16);
+                if (knownAdrs) ret += "$" + dis_longToHexString(_adrs + _o.data.ofs + val);
+                else ret += dis_signedToString(val);
+                ret += "(PC" + index + ")";
+            } else if (Number.isInteger(pcDisp)) { // branch
+                if (knownAdrs) ret += "$" + dis_longToHexString(_adrs + 2 + dis_signed(pcDisp, _size == 1 ? 8 : (_size == 2 ? 16 : 32)));
+                else ret += "$" + dis_wordToHexString(pcDisp);
             }
             break;
         /// Just a displacement (skipping the base register), e.g. `123(d0)`
@@ -413,7 +445,7 @@ function ConditionCodeToString(_cc) {
     }
 }
 
-function InstructionToString(_i) {
+function InstructionToString(_i, _adrs = NaN) {
     let hasExt = true;
     let hasArg = true;
     let ret = { instr: OpString[_i.operation], ext: null, size:2, arg1: null, arg2: null, fullString: "" };
@@ -429,7 +461,26 @@ function InstructionToString(_i) {
             ret.instr = "EXT";
             break;
 
+        // the special register is not in the operands
+        case "ANDITOCCR": case "ORITOCCR": case "EORITOCCR": case "MOVETOCCR":
+        case "ANDITOSR": case "ORITOSR": case "EORITOSR": case "MOVETOSR": case "MOVETOUSP": {
+            const m = ret.instr.match(/^(\w+)TO(CCR|SR|USP)$/);
+            const src = _i.operands.find(o => o && o.type !== undefined && o.type != OperandType.Implied);
+            ret.instr = m[1];
+            ret.size = m[2] == "USP" ? 4 : m[2] == "CCR" && m[1] != "MOVE" ? 1 : 2;
+            ret.fullString = ret.instr + "." + (ret.size == 4 ? "L" : ret.size == 1 ? "B" : "W") + " " + OperandToString([src], 0, _adrs, ret.size) + "," + m[2];
+            return ret;
+        }
+        case "MOVEFROMSR": case "MOVEFROMUSP": {
+            const from = ret.instr.slice(8), index = _i.operands.findIndex(o => o && o.type !== undefined && o.type != OperandType.Implied);
+            ret.instr = "MOVE";
+            ret.size = from == "USP" ? 4 : 2;
+            ret.fullString = "MOVE." + (ret.size == 4 ? "L " : "W ") + from + "," + OperandToString(_i.operands, index, _adrs, ret.size);
+            return ret;
+        }
+
         // instructions with no arguments and no size
+        case "TRAPV":
         case "ILLEGAL":
         case "NOP":
         case "RTS":
@@ -475,11 +526,13 @@ function InstructionToString(_i) {
 
     if (hasArg) {
         if (_i.operands.length > 0) {
-            const arg1 = OperandToString(_i.operands, 0);
+            let arg1 = OperandToString(_i.operands, 0, _adrs, _i.size);
+            if (ret.instr == "MOVEQ" && !isNaN(_adrs)) arg1 = "#" + dis_signedToString(dis_signed(_i.operands[0].data, 8)); // MOVEQ extends the sign
+            if (ret.instr == "LINK") _i.operands[1] && (ret.linkSize = dis_signedToString(dis_signed(_i.operands[1].data, 16)));
             if (arg1 && arg1.length > 0)
                 ret.arg1 = { str: arg1, type: _i.operands[0].type };
             if (_i.operands.length > 1 && _i.operands[1]) {
-                const arg2 = OperandToString(_i.operands, 1);
+                const arg2 = ret.linkSize ? "#" + ret.linkSize : OperandToString(_i.operands, 1, _adrs, _i.size);
                 if (arg2 && arg2.length > 0) {
                     ret.arg2 = { str: arg2, type: _i.operands[1].type };
                 }
