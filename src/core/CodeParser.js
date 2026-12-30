@@ -970,7 +970,7 @@ class CodeParser {
       for (let i = index; i < len; i++) {
         if (!isSpace(ln.filtered[i])) {
           let newLine = ln.clone();
-          newLine.filtered = newLine.filtered.slice(i).toUpperCase();
+          newLine.filtered = upperCaseOutsideQuotes(newLine.filtered.slice(i));
           newLine.isLabel = false;
           t.strings.lines.splice(lnIt+1, 0, newLine);
           ln.filtered = ln.filtered.slice(0,index);

@@ -551,7 +551,10 @@ function  ST_GetScreenHelper(_params) {
     _params.lineBytes = Math.floor(_params.width / 8);
     ST_CURHELPER = _params;
 
-    ST_start();
+    if (!ST_started) { // the page has already started the machine of the FX: don't turn an STE into an ST
+        if (FX_INFO.platform == "STE") STE_start();
+        else ST_start();
+    }
     _params.alloc = 32000;
     if (_params.double) {
         _params.swapCounter = 0;

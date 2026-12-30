@@ -1349,7 +1349,7 @@ function syntaxColour_constant(r) {
 
 function syntaxColour_notInstr(_s,r) {
   // colour comments
-  const comment = _s.indexOf(';');
+  const comment = hideQuotedTexts(_s).indexOf(';');
   if (comment<0)
     return _s;
   r +=  _s.substring(0,comment);
@@ -1616,7 +1616,7 @@ function DEBUGGER_initFile(_refreshCyclesOnly = false) {
     str += '<td><span style="color:#667766">';
     let cmt = ' ';
     if (!DEBUGGER_disamlines[i].isJS) {
-      let comment = parsedLn.text.indexOf(';');
+      let comment = hideQuotedTexts(parsedLn.text).indexOf(';');
       if (comment >= 0) {
         while (true) {
           const c = parsedLn.text[comment];

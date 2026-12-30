@@ -108,7 +108,7 @@ exports.build = function (options) {
   if (options.js) ev(options.js);
   let ok = false;
   try {
-    ev(`${fx.platform == 'OCS' ? 'AMIGA_start()' : 'STE_start()'};
+    ev(`${fx.platform == 'OCS' ? 'AMIGA_start()' : fx.platform == 'ST' ? 'ST_start()' : 'STE_start()'};
         if (!TOOLS) new JS_ASM_Tools();
         new M68K_TimeMachine(); new DebugPrimitives();
         DEBUGGER_initFile = DEBUGGER_update = DEBUGGER_dumpRegistersValues = focusOnCodeLine = function(){};

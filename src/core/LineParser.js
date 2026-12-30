@@ -88,18 +88,19 @@ class LineParser {
 
     // get rid of comments
     if (!keepComments) {
+      // a comment doesn't begin inside quotes
+      let hidden = hideQuotedTexts(t.text);
+      const beginComment = (_at, _mark) => {
+        t.text = t.text.substring(0, _at) + _mark + t.text.substring(_at + _mark.length);
+        hidden = hidden.substring(0, _at) + _mark + hidden.substring(_at + _mark.length);
+      };
       // hack for comments using '*' instead of ';'
-      const comment1 = t.text.indexOf('/*'); 
-      if (comment1 >= 0) {
-        t.text = t.text.replace("/*", ";;");
-      }
-      const comment2 = t.text.indexOf('*');
-      if (comment2 >= 0 && ((t.text[comment2+1] == ' ') || (t.text[comment2+1] == '\t'))) {
-        t.text = t.text.replace("*", ";");
-      } else if (comment2 == 0) {
-        t.text = t.text.replace("*", ";");
-      }
-      const comment = t.text.indexOf(';');
+      const comment1 = hidden.indexOf('/*');
+      if (comment1 >= 0) beginComment(comment1, ";;");
+      const comment2 = hidden.indexOf('*');
+      if (comment2 == 0 || (comment2 > 0 && (hidden[comment2+1] == ' ' || hidden[comment2+1] == '\t')))
+        beginComment(comment2, ";");
+      const comment = hidden.indexOf(';');
       if (comment >= 0)
         len = comment;
     }
@@ -119,7 +120,7 @@ class LineParser {
     if (t.filtered.indexOf('>JS') >= 0)
       upperCase = false;
     if (upperCase)
-      t.filtered = t.filtered.toUpperCase();
+      t.filtered = upperCaseOutsideQuotes(t.filtered);
     if (t.filtered.indexOf('>JS') < 0)
       t.filtered = replaceOutsideQuotes(t.filtered, /\(SP(?=[),])/gi, '(A7'); // (sp) or (sp,d0.w)
     t.filtered = t.filtered.trim();
@@ -329,7 +330,7 @@ class LineParser {
     while (t.ofs < len) {
       if (t.filtered[t.ofs] == ',')
         return;
-      t.ofs++;
+      t.ofs = Math.max(t.ofs, endOfQuotedText(t.filtered, t.ofs)) + 1;
     }
     t.applyFailBhv(_failBhv, "failed looking for ',' ", saveOfs);
   }
@@ -424,19 +425,32 @@ class LineParser {
     let exprStr = fromStr.slice(fromOfs, len);
     t.skipSpaces();
 
+    // the characters inside quotes are not part of the syntax: hide them to look for ',' and '('
+    const hidden = hideQuotedTexts(exprStr);
+
     // if a coma is found, stop right before it
-    const coma = exprStr.indexOf(',');
+    const coma = hidden.indexOf(',');
     if (coma >= 0)
       exprStr = exprStr.substring(0, coma);
 
     // if a ( followed by a register is found, stop right before it
-    const parenthesis = exprStr.lastIndexOf('(');
+    const parenthesis = hidden.lastIndexOf('(', exprStr.length - 1);
     if (parenthesis >= 0) {
       if (t.isRegisterName(exprStr, parenthesis+1))
         exprStr = exprStr.substring(0, parenthesis);
     }
 
     t.lastFoundNumberIndex = exprStr.length;
+
+    // replace the texts of 1 to 4 characters by their value: 'YM6!' is $594d3621. In a dc.b, longer texts are strings, see collectArgs()
+    const maxChars = t.instrSize == 1 && (t.isDC || t.isDCB) ? 1 : 4;
+    exprStr = exprStr.replace(/"([^"]*)"|'([^']*)'/g, (all, a, b) => {
+      const text = a === undefined ? b : a;
+      if (text.length < 1 || text.length > maxChars) return all;
+      let value = 0;
+      for (let i = 0; i < text.length; i++) value = value * 256 + (text.charCodeAt(i) & 255);
+      return value;
+    });
 
       // convert from asm to js conventions
     exprStr = exprStr.replaceAll('$-', '-0x');
@@ -496,31 +510,9 @@ class LineParser {
     }
 
 
-    // replace all quoted characters by their ascii code
-    let eofs = 0;
-    let elen = exprStr.length;
-    while (eofs + 2 < elen) {
-      const c = exprStr[eofs];
-      if (c == "'") {
-        if (exprStr[eofs + 2] == "'") {
-          const val = exprStr.charCodeAt(eofs + 1);
-          const cent = Math.floor(val / 100);
-          const dix = Math.floor(Math.floor(val % 100) / 10);
-          const unit = Math.floor(val % 10);
-          if (cent > 0) exprStr = strReplaceAt(exprStr, eofs, cent.toString());
-          else exprStr = strReplaceAt(exprStr, eofs, ' ');
-          if ((dix > 0) || (cent > 0)) exprStr = strReplaceAt(exprStr, eofs + 1, dix.toString());
-          else exprStr = strReplaceAt(exprStr, eofs + 1, ' ');
-          exprStr = strReplaceAt(exprStr, eofs + 2, unit.toString());
-          eofs += 2;
-        }
-      }
-      eofs++;
-    }
-
     //warn in case of spaces
     if ((ASSEMBLER_CONFIG.no_space_after_operator) && (!this.isDC)) {
-      elen = exprStr.length;
+      const elen = exprStr.length;
       for (let i = 0; i < elen; i++) {
         const c = exprStr[i];
         let forbidSpace = false;
@@ -560,6 +552,7 @@ class LineParser {
     let expr = NaN;
     try {
       expr = eval(exprStr);
+      if (typeof expr == 'string') expr = NaN; // a text is not a number, even '12'
     //  console.log("parseJSNumber succeeded parsing: " + fromStr + ", resolved to: " + exprStr + ", obtained: " + expr);
     } catch (error) {
     //  console.log("parseJSNumber failed parsing: " + fromStr + ", resolved to: " + exprStr);
@@ -666,6 +659,12 @@ class LineParser {
     const len = t.filtered.length;
     while (t.ofs < len) {
       const c = t.filtered[t.ofs];
+      const endText = endOfQuotedText(t.filtered, t.ofs);
+      if (endText >= 0) { // keep the text as it is, with its spaces, comas and parenthesis
+        ret += t.filtered.substring(t.ofs, endText + 1);
+        t.ofs = endText + 1;
+        continue;
+      }
       if (c == '(') {
        // if (insideParenthesis) { t.Failed("readArg failed, found multiple opening parenthesis"); return; }
         insideParenthesis++;
@@ -972,7 +971,7 @@ class LineParser {
     const rest = ln.filtered.substring(ln.ofs).trim();
     let texts = splitArguments(rest, true);
     if (texts.length < 2) texts = rest.split(/\s+/);
-    const clean = v => { v = (v || '').trim(); return v.length > 1 && (v[0] == '"' || v[0] == "'") && v[v.length - 1] == v[0] ? v.slice(1, -1) : v; };
+    const clean = v => { v = (v || '').trim().toUpperCase(); return v.length > 1 && (v[0] == '"' || v[0] == "'") && v[v.length - 1] == v[0] ? v.slice(1, -1) : v; };
     return clean(texts[0]) == clean(texts[1]);
   }
 

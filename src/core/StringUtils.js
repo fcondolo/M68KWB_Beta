@@ -124,6 +124,22 @@ function replaceOutsideQuotes(_str, _regExp, _by) {
   return parts.join('');
 }
 
+// Upper case, except inside texts between quotes
+function upperCaseOutsideQuotes(_str) {
+  return replaceOutsideQuotes(_str, /[^]+/, s => s.toUpperCase());
+}
+
+// Same string, with '_' in place of the texts between quotes: to look for a character of the syntax at its real position
+function hideQuotedTexts(_str) {
+  return _str.replace(/"[^"]*"|'[^']*'/g, s => '_'.repeat(s.length));
+}
+
+// Index of the quote that closes the text beginning at _ofs, or -1 if there is no text between quotes there
+function endOfQuotedText(_str, _ofs) {
+  const c = _str[_ofs];
+  return c == '"' || c == "'" ? _str.indexOf(c, _ofs + 1) : -1;
+}
+
 // Local labels (.label) only exist between two non-local labels: tells if a label can be used by a line
 function isLabelVisible(_label, _line) {
   if (_label.label[0] != '.') return true;
@@ -193,12 +209,6 @@ function skipSpaces(_i, _t) {
   return i;
 }
 
-
-
-function strReplaceAt(str, index, chr) {
-  if (index > str.length - 1) return str;
-  return str.substring(0, index) + chr + str.substring(index + 1);
-}
 
 
 function load_binary_resource(_url, _label, _ln) {

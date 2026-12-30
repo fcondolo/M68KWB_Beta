@@ -201,6 +201,22 @@ test('data in code: writing over an instruction is still forbidden', () => {
 });
 fails('data in code: dc.w at an odd address', START + ' rts\na: dc.b 1\nb: dc.w 2\n', /even address/);
 
+// ----------------------------------------------------------- texts used as values
+const value = (text, v) => runs('text as a value: ' + text, `start: moveq #0,d0\n move.l #${text},d0\n rts\n`, { D0: v });
+value("'YM6!'", 0x594d3621);
+value('"YM6!"', 0x594d3621);
+value("'a'", 0x61);
+value("'!'!$100", 0x121);
+value("'a b!'", 0x61206221);
+value("'A,(!'", 0x412c2821);
+value("'12'+1", 0x3133);
+runs('text as a value: EQU, dc.w and dc.l', "K EQU 'ab!c'\nstart: move.l #K,d0\n move.w t,d1\n move.l t+2,d2\n rts\nt: dc.w 'a!'\n dc.l 'YM6!'\n", { D0: 0x61622163, D1: 0x6121, D2: 0x594d3621 });
+runs('text as a value: dc.b keeps its strings', "start: move.l t,d0\n move.l t+4,d1\n rts\nt: dc.b '12',\"a!\",',','b',1,'('\n", { D0: 0x31326121, D1: 0x2c620128 });
+runs('text as a value: after a label on the same line', "start: move.l #'aB!',d0\n rts\n", { D0: 0x614221 });
+runs('text with the characters of a comment', "start: move.l t,d0\n move.l t+4,d1\n move.l #'a;b!',d2 ; it's a comment; isn't it\n move.w d2,d3 * don't; can't\n rts\nt: dc.b 'a;b','* c'\n dc.b \"/*\" ; 'x'\n", { D0: 0x613b622a, D1: 0x20632f2a, D2: 0x613b6221, D3: 0x6221 });
+fails('text of more than 4 characters as a value', "start: move.l #'abcde',d0\n rts\n", /can't interpret value/);
+runs('IFC ignores the case', "start: moveq #0,d0\n IFC 'abc','ABC'\n moveq #1,d0\n ENDC\n rts\n", { D0: 1 });
+
 // ----------------------------------------------------------- Amiga display
 // Copper list with 1 bitplane of 320x256, at $2c81. Colours: sprites 17-31 are $111*(n-16), colour 0 is 0, colour 1 is $f00
 const SCREEN = (opt = {}) => {
@@ -247,6 +263,17 @@ const line = (name, words) => `${name}: dc.w ${words}\n ds.b 60*256\n`;
 const col = `dc.w ${Array.from({ length: 16 }, (_, i) => `$${(0x180 + 2 * i).toString(16)},$${(i * 0x111).toString(16)}`).join()}\n`;
 displays('extra half-brite', { bplcon0: '6200', planes: ['a', 'z', 'z', 'z', 'z', 'a2'], copper: ' dc.w $180,$fff,$182,$e95\n', data: line('a', '$a000') + line('a2', '$c000') + line('z', '0') },
   [[0, 0, 0x742], [1, 0, 0x777], [2, 0, 0xe95], [3, 0, 0xfff]]);
+displays('colour 0 when the bitplane DMA is off', { dmacon: '82a0', copper: ' dc.w $180,$123,$8001,$fffe,$180,$456\n' }, [[0, 5, 0x123], [160, 20, 0x123], [160, 200, 0x456], [319, 255, 0x456]]);
+test('STE: 4096 colours after MACHINE.openGFX', () => {
+  for (const [platform, color] of [['STE', 17], ['ST', 0]]) { // $8 is the darkest grey of the STE. The ST ignores this bit
+    const r = build({ files: { 'a.asm': 'start: move.w #$888,$ffff8240.w\n rts\n' }, main: 'a.asm', fx: { platform } });
+    check(r.ok, 'does not assemble: ' + r.errors);
+    r.ev('MACHINE.openGFX({})');
+    r.run('start');
+    r.ev('ST_bitplanes_updateValues()');
+    check(r.ev('ST_BITPLANES_CTX.pal[0]') == color, platform + ': ' + r.ev('ST_BITPLANES_CTX.pal[0]'));
+  }
+});
 // 7 bitplanes: 4 are read, BPL5DAT and BPL6DAT give the other 2. $7777 and $cccc: red, green, blue, blue
 const ham7 = { bplcon0: '7a00', planes: ['a', 'b', 'c', 'd', 'null', 'null'], copper: ' dc.w $118,$7777,$11a,$cccc\n' };
 // values of the pixels: 1,2,4,4 then 8,8,8,8 then 0

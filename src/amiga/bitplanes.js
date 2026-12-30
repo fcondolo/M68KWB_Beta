@@ -249,8 +249,9 @@ function bitplanes_update() {
 			if (rasterX == -51 || (rasterX == 0 && firstRasterX == 0))
 				sprites.onNewLine(rasterY);
 			if (rasterX < 0) continue; // on the left of the image: only the copper and the sprite DMA work
-			if (!DMA_Bitplane) {
-				d += 4 * AMIGA_screenScaleX;
+			if (!DMA_Bitplane) { // no bitplane: only color00
+				useColorIndex(0);
+				drawLowresPixel(BPL_R, BPL_G, BPL_B);
 				continue;
 			}
 			if (isHires && AMIGA_screenScaleX == 1) {
