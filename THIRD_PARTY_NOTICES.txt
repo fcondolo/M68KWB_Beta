@@ -215,6 +215,28 @@ M68KWB includes the following Third Parties:
     THE SOFTWARE.
 
 
+6. Topaz a500a1000a2000 font (embedded in docs/index.html)
+    Topaz is Copyright (c) AmigaInc.
+    Truetype version is Copyright (c) 2009 by dMG of Trueschool and Divine Stylers, http://www.trueschool.se
+    Source: https://github.com/rewtnull/amigafonts (Multi Platform Amiga Fonts v1.02, Topaz_a500_v1.0.ttf)
+    License: GPL with font exception (GPL-FE), according to the README of the source,
+    see http://www.gnu.org/licenses/gpl-faq.html#FontException
+    The font file itself names another license, CC BY-NC-SA 3.0, http://creativecommons.org/licenses/by-nc-sa/3.0/
+    Changes: reduced to 96 characters and converted to WOFF2.
+
+
+7. ST system font 8x16 (embedded in docs/index.html)
+    Copyright (C) 2001-2021 The EmuTOS development team
+    Source: https://github.com/emutos/emutos (bios/fnt_st_8x16.c)
+    License: GPL, version 2 or at your option any later version. The license is in docs/licenses/GPL-2.0.txt
+    Changes: 96 characters converted to a WOFF2 font.
+
+
+8. Press Start 2P font (not included: docs/index.html loads it from Google Fonts)
+    Copyright 2012 The Press Start 2P Project Authors (cody@zone38.net), with Reserved Font Name "Press Start 2P".
+    License: SIL Open Font License, Version 1.1, http://scripts.sil.org/OFL
+
+
 OTHER INFORMATION / DATA TAKEN FROM VARIOUS SOURCES:
 
 - CPU cycles table taken from Dio https://www.atari-forum.com/viewtopic.php?t=16240
