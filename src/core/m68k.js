@@ -2618,6 +2618,8 @@ function CPU_EvaluateVBL(_nextInstr) {
   }
   if (doInterrupt && (M68K_INTERRUPT_STATE == null)) {
     M68K_INTERRUPT_COUNTER = 0;
+    // without a VBL routine, the clock can say that a frame is over at any moment: nothing changes for the program
+    if (MACHINE.dma && (M68K_VBL_CALLBACK || CPU_CONFIG.vbl_from_cycles || DEBUGGER_tracing)) MACHINE.dma.restartBeam();
     if (SOUND.on) SOUND.onVBL();
     switch (FX_INFO.platform) {
       case "ST" :
@@ -2748,7 +2750,10 @@ function execCPU() {
       const timing = line.jsString ? null : line.timing || M68K_Cycles.setLine(line, M68K_IP);
       const steps = !timing ? null : timing.test ? M68K_Cycles.prepare(line, timing) : timing.steps;
       DebugChecks.current = line;
+      const dma = MACHINE.dma; // Amiga only
+      if (dma) dma.inInstr = !!timing;
       const out = line.call(line);
+      if (dma) dma.inInstr = false;
       if (MACHINE.forceExitAsm) {
         MACHINE.forceExitAsm = false;
         LAST_GETARG = [];
@@ -2761,10 +2766,11 @@ function execCPU() {
        
       //console.log("executed: " + line.filtered);
       if (timing) {
-        const cycles = M68K_Cycles.duration(steps, M68K_CYCLES & 2, M68K_IDLECYCLES);
+        const waited = dma ? dma.lostToDisplay + dma.lostToBlitter : 0;
+        const cycles = dma ? dma.run(steps, M68K_IDLECYCLES) : M68K_Cycles.duration(steps, M68K_CYCLES & 2, M68K_IDLECYCLES);
         M68K_CYCLES += cycles;
         M68K_INTERRUPT_COUNTER += cycles;
-        if (PROFILER.on) PROFILER.add(regs.PC, cycles, line, out);
+        if (PROFILER.on) PROFILER.add(regs.PC, cycles, line, out, dma ? dma.lostToDisplay + dma.lostToBlitter - waited : 0);
         if (timing.test) line.cycles = M68K_Cycles.rounded(M68K_Cycles.duration(steps, 0, M68K_IDLECYCLES)); // depends on the values
       }
 

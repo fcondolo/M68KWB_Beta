@@ -17,7 +17,7 @@ function check(cond, msg) { if (!cond) throw new Error(msg); }
 // src: main file. checks: {D0: 0x22, ...} expected registers after executing "start"
 function runs(name, src, checks, opt = {}) {
   test(name, () => {
-    const r = build({ files: Object.assign({ 'main.asm': src }, opt.files), main: 'main.asm', config: opt.config, fx: opt.fx });
+    const r = build({ files: Object.assign({ 'main.asm': src }, opt.files), main: 'main.asm', config: opt.config, fx: opt.fx, js: opt.js });
     check(r.ok, 'does not assemble: ' + r.errors);
     r.run('start');
     for (const reg in checks) {
@@ -389,7 +389,8 @@ const timing = ` lsr.w #2,d1
 buf: dc.w 2
 `; // 10+10+8+16 on the Amiga, 12+8+8+16 on the ST: the two first instructions pair
 const cycles = expected => r => { const n = r.ev('M68K_CYCLES'); check(n == expected, `expected ${expected} cycles, got ${n}`); };
-runs('duration on the Amiga', 'start: lea buf,a0\n' + timing, { D2: 1 }, { after: cycles(12 + 44) });
+const NO_DMA = 'OCS_CONFIG.count_dma = false';
+runs('duration on the Amiga', 'start: lea buf,a0\n' + timing, { D2: 1 }, { js: NO_DMA, after: cycles(12 + 44) });
 runs('duration on the ST', 'start: lea buf,a0\n' + timing, { D2: 1 }, { fx: { platform: 'ATARI_STE' }, after: cycles(12 + 44) });
 runs('duration on the ST, without pairing', 'start: lea buf,a0\n lsr.w #2,d1\n nop\n move.w -(a0),d2\n rts\n data\n dc.w 1\nbuf: dc.w 2\n', { D2: 1 }, { fx: { platform: 'ATARI_STE' }, after: cycles(12 + 12 + 4 + 12 + 16) });
 runs('duration of loops and shifts', `start: moveq #3,d0
@@ -397,7 +398,7 @@ runs('duration of loops and shifts', `start: moveq #3,d0
 .l: lsl.l d1,d2
  dbf d0,.l
  rts
-`, { D0: 0xffff }, { after: cycles(8 + 4 * 18 + 3 * 10 + 14 + 16) });
+`, { D0: 0xffff }, { js: NO_DMA, after: cycles(8 + 4 * 18 + 3 * 10 + 14 + 16) });
 runs('move sr, reset, usp', `start: move.w #$2700,sr
  move.w sr,d0
  andi.w #$f8ff,sr
@@ -1242,6 +1243,98 @@ test('box: opened by the callback of another box, it keeps its own callback', ()
     r.ev(close);
     check(r.ev('calls') == 'ab', name + ', second box: ' + r.ev('calls'));
   }
+});
+
+// ----------------------------------------------------------- Amiga: time taken by the display and the blitter
+// copper: copper list, "planes" bitplanes on 320x256. The program is measured from the first line of the display window
+const DMA_SCREEN = (planes, more = '', con0 = 0x200) => `copper: dc.w $8e,$2c81,$90,$2cc1,$92,$${planes && con0 & 0x8000 ? '3c' : '38'},$94,$${con0 & 0x8000 ? 'd4' : 'd0'},$100,$${(planes * 0x1000 + con0).toString(16)}\n${more} dc.w $ffff,$fffe\n`;
+function dma(asm, copper, dmacon = '$83c0') {
+  const r = page(`init: move.l #copper,CUSTOM+COP1LCH\n move.w #${dmacon},CUSTOM+DMACON\n rts\nupdate: ${asm}\n rts\n data\n${copper}\n bss\nbuf: ds.b 40000\n`, 'class FX { FX_Update() { if (!window.go) return; MACHINE.dma.restartBeam(); MACHINE.dma.skip(50 * 227); M68K_CYCLES = 0; invoke68K("update"); } }');
+  r.ev('CPU_CONFIG.vbl_from_cycles = false; BACKBUF_CVS = {}; BACKBUF_CTX.setTransform = () => {}; invoke68K("init"); frame(); go = true; frame()');
+  return r;
+}
+const NOP_LOOP = 'move.w #999,d0\n.l: nop\n nop\n dbf d0,.l';			// 18 cycles per loop: 2 cycles without any access in each of them
+const alone = 8 + 1000 * 18 + 4 + 16;
+const measure = (...args) => { const r = dma(...args); return r.ev('M68K_CYCLES'); };
+test('dma: slots used by bitplanes', () => {
+  for (const [planes, con0, words] of [[1, 0x200, 20], [4, 0x200, 80], [5, 0x200, 100], [6, 0x200, 120], [7, 0xa00, 80], [2, 0x8200, 80], [4, 0x8200, 160]]) {
+    const u = JSON.parse(dma('nop', DMA_SCREEN(planes, '', con0)).ev('JSON.stringify(MACHINE.dma.usage)'));
+    check(u.bitplanes == words * 256 * 2 && u.refresh == 313 * 8 && u.sprites == 0 && u.sound == 0, planes + ' bitplanes: ' + JSON.stringify(u));
+    check(u.copper == 6 * 4, 'copper: ' + u.copper);
+  }
+});
+test('dma: the 68000 with bitplanes', () => {
+  const t = [0, 1, 4, 5, 6].map(n => measure(NOP_LOOP, DMA_SCREEN(n))), hires = measure(NOP_LOOP, DMA_SCREEN(4, '', 0x8200));
+  check(t[0] >= alone && t[0] < alone * 1.02, 'no bitplane: ' + t);
+  check(t[2] > alone * 1.05 && t[2] <= alone * 20 / 18 * 1.01, '4 bitplanes: at most rounded to 4 cycles: ' + t);
+  check(t[0] <= t[1] && t[1] <= t[2] && t[2] < t[3] && t[3] < t[4], 'more bitplanes, more time: ' + t);
+  check(t[4] > alone * 1.4 && t[4] < alone * 1.7, '6 bitplanes: ' + t);
+  check(hires > alone * 2.5, '4 bitplanes in high resolution: only the borders are left: ' + hires);
+});
+test('dma: a multiple of 4 cycles is not slowed down by 4 bitplanes', () => {
+  const loop = 'move.w #999,d0\n.l: ' + 'move.w (a7),d1\n '.repeat(8) + 'dbf d0,.l';
+  const one = measure(loop, DMA_SCREEN(0)), four = measure(loop, DMA_SCREEN(4));
+  check(four < one * 1.05, one + ' / ' + four);
+});
+test('dma: sprites, sound, copper', () => {
+  const sprites = Array.from({ length: 16 }, (_, i) => ` dc.w $${(0x120 + i * 2).toString(16)},0\n`).join('');
+  let u = JSON.parse(dma('nop', DMA_SCREEN(1, sprites), '$83e0').ev('JSON.stringify(MACHINE.dma.usage)'));
+  check(u.sprites == 8 * 2 * 2, 'empty sprites: only 2 words each: ' + u.sprites);
+  u = JSON.parse(dma('move.w #227,CUSTOM+AUD0PER\n move.w #454,CUSTOM+AUD1PER', DMA_SCREEN(1), '$83c3').ev('JSON.stringify(MACHINE.dma.usage)'));
+  check(u.sound == (157 + 79) * 2, 'sound: ' + u.sound);
+  const lines = Array.from({ length: 100 }, (_, i) => ` dc.w $${(0x40 + i).toString(16)}07,$fffe,$180,$123\n`).join('');
+  u = JSON.parse(dma('nop', DMA_SCREEN(1, lines)).ev('JSON.stringify(MACHINE.dma.usage)'));
+  check(u.copper == (6 + 200) * 4, 'copper: ' + u.copper);
+});
+const DMA_BLIT = (con0, size, wait = '.w: btst #6,CUSTOM+DMACONR\n bne.s .w') => `btst #6,CUSTOM+DMACONR\n move.l #$${con0}0000,CUSTOM+BLTCON0\n move.l #buf,CUSTOM+BLTAPTH\n move.l #buf,CUSTOM+BLTBPTH\n move.l #buf,CUSTOM+BLTCPTH\n move.l #buf+20000,CUSTOM+BLTDPTH\n move.l #0,CUSTOM+BLTAMOD\n move.l #0,CUSTOM+BLTCMOD\n move.w #${size},CUSTOM+BLTSIZE\n${wait}`;
+test('dma: duration of the blits', () => {
+  // channels, slots per word. BLTPRI is set: the 68000 takes nothing. No display
+  for (const [con0, slots] of [['0100', 2], ['09f0', 2], ['0bfa', 3], ['0dfc', 3], ['0fca', 4], ['07ca', 4], ['0a00', 2]]) {
+    const r = dma(DMA_BLIT(con0, '100*64+20'), DMA_SCREEN(0), '$87c0');
+    r.ev('PROFILER.start(1); frame(2)');
+    const p = JSON.parse(r.ev('JSON.stringify(PROFILER.result())'));
+    const time = p.dma.blits[0].time / 2, wanted = 2000 * slots;
+    check(time >= wanted && time < wanted * 1.03, con0 + ': ' + time + ' slots, expected ' + wanted);
+    check(p.total > wanted * 2 && p.total < wanted * 2.1 + 400, con0 + ': the program waits for the end: ' + p.total);
+    check(p.dma.blits.length == 1 && p.dma.blits[0].width == 320 && p.dma.blits[0].height == 100 && p.dma.blits[0].place[1] == 12, JSON.stringify(p.dma.blits));
+  }
+});
+test('dma: the 68000 during a blit', () => {
+  const none = measure(DMA_BLIT('09f0', '1*64+1', ' ' + NOP_LOOP), DMA_SCREEN(0));
+  const run = (con0, dmacon) => measure(DMA_BLIT(con0, '200*64+20', ' ' + NOP_LOOP), DMA_SCREEN(0), dmacon) - none;
+  const clear = run('0100', '$83c0'), copy = run('09f0', '$83c0'), nasty = run('09f0', '$87c0');
+  check(clear < alone * 0.12, 'a clear leaves one slot out of 2: ' + clear);
+  check(copy > 3000 && copy < nasty, 'copy: ' + copy);
+  check(nasty > 15500 && nasty < 16500, 'BLTPRI: the 68000 is stopped during the 16000 cycles of the blit: ' + nasty);
+});
+test('dma: bitplanes slow the blitter down', () => {
+  const t = [0, 4, 6].map(n => measure(DMA_BLIT('09f0', '100*64+20'), DMA_SCREEN(n)));
+  check(t[1] > t[0] * 1.3 && t[2] > t[1] * 1.2, t.join());
+});
+test('dma: blit started by the copper', () => {
+  const r = dma('move.w #$4000,d1\n and.w CUSTOM+DMACONR,d1', DMA_SCREEN(0, ' dc.w $40,$100,$42,0,$54,buf>>16,$56,buf&$ffff,$66,0,$3001,$fffe,$58,200*64+20\n'));
+  check(r.ev('MACHINE.dma.copperBlits.length') == 1 && Math.floor(r.ev('MACHINE.dma.copperBlits[0].pos') / 227) == 0x30, 'position');
+  check(r.ev('regs.d[1]') == 0x4000, 'started on line 48, not finished on line 50');
+});
+test('dma: what javascript sees and does', () => {
+  const r = dma(DMA_BLIT('09f0', '100*64+20', ' nop'), DMA_SCREEN(0));
+  check(r.ev('MACHINE.dma.blits.length') == 1 && r.ev('AMIGA_getCustom(DMACONR) & 0x4000') == 0, 'the blitter is never busy for javascript');
+  r.ev('go = false; frame()');
+  check(r.ev('MACHINE.dma.blits.length') == 0, 'the blitter had the end of the frame to finish');
+  r.ev('AMIGA_setCustom(BLTSIZE, 641)');
+  check(r.ev('MACHINE.dma.blits.length + MACHINE.dma.started.length') == 0, 'blits of javascript are not counted');
+});
+test('dma: count_dma = false', () => {
+  const r = page('init: move.l #copper,CUSTOM+COP1LCH\n move.w #$83c0,CUSTOM+DMACON\n rts\nupdate: ' + DMA_BLIT('09f0', '100*64+20') + '\n rts\n data\n' + DMA_SCREEN(6) + ' bss\nbuf: ds.b 40000\n', 'class FX { FX_Update() { M68K_CYCLES = 0; invoke68K("update"); } }');
+  r.ev('CPU_CONFIG.vbl_from_cycles = OCS_CONFIG.count_dma = false; invoke68K("init"); frame(2)');
+  check(r.ev('M68K_CYCLES') < 400 && r.ev('MACHINE.dma.lostToDisplay') == 0, 'cycles: ' + r.ev('M68K_CYCLES'));
+});
+test('dma: a blit that is not finished is reported', () => {
+  const r = dma(DMA_BLIT('09f0', '100*64+20', ' move.w #65,CUSTOM+BLTSIZE ; M68KWB_NOERROR'), DMA_SCREEN(0));
+  r.ev('MACHINE.dma.warnedLines.clear()');
+  r.log.length = 0;
+  r.ev('frame(3)');
+  check(r.log.filter(m => /not finished/.test(m)).length == 1, 'one warning: ' + r.log.join());
 });
 
 // ----------------------------------------------------------- result

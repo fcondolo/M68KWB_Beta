@@ -261,6 +261,7 @@ function AMIGA_cls() {
         AMIGA_BLITTER.setup();
 
         MACHINE.sprites = new AMIGA_Sprites();
+        MACHINE.dma = new AMIGA_DMA();
     }
     
     function AMIGA_OnVectorWritten(_v, _at, _size) {

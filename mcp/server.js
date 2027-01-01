@@ -217,7 +217,7 @@ const TOOLS = [
       const s = await command('screenshot');
       return { content: [{ type: 'image', data: s.png, mimeType: 'image/png' }, { type: 'text', text: `${s.width}x${s.height}, frame ${s.frame}. The pixel 0,0 of the bitplanes is at ${s.firstPixel.join(',')}` }] };
     } },
-  { name: 'run_frames', description: 'Runs a number of frames as fast as possible, and measures the CPU cycles of each frame (last, min, max, average, and how many are available in a frame).',
+  { name: 'run_frames', description: 'Runs a number of frames as fast as possible, and measures the CPU cycles of each frame (last, min, max, average, and how many are available in a frame). On the Amiga, they include the cycles lost because the display and the blitter use the memory (averageLost).',
     inputSchema: args({ count: { type: 'integer', minimum: 1, description: 'Default: 1' }, pause_after: { type: 'boolean', description: 'Stop after these frames instead of continuing in the browser' } }) },
   { name: 'pause', description: 'Stops the program in the debugger, at the next instruction.', inputSchema: NO_ARGS },
   { name: 'continue', description: 'Continues after a pause, a breakpoint or an error, for some frames. Stops before if a breakpoint is reached.', inputSchema: args({ frames: { type: 'integer', minimum: 1, description: 'Default: 1' } }) },
@@ -236,7 +236,7 @@ const TOOLS = [
     inputSchema: args({ text: { type: 'string', description: 'Default: everything' }, constants: { type: 'boolean', description: 'Also look for constants (EQU)' }, max: { type: 'integer', minimum: 1, description: 'Default: 100' } }), annotations: READ },
   { name: 'list_code', description: 'Lists the assembled code: address, bytes, instruction, file and line, CPU cycles.',
     inputSchema: args({ address: ADDRESS, count: { type: 'integer', minimum: 1, maximum: 500, description: 'Number of instructions. Default: 20' } }), annotations: READ },
-  { name: 'call_routine', description: 'Calls an assembler routine until its RTS, with the given registers. Returns the registers, and the number of cycles and instructions. Useful to test or measure a routine alone.',
+  { name: 'call_routine', description: 'Calls an assembler routine until its RTS, with the given registers. Returns the registers, and the number of cycles and instructions. On the Amiga, cyclesLost is the part of the cycles lost because the display and the blitter use the memory: it depends on the position of the beam. Useful to test or measure a routine alone.',
     inputSchema: args({ label: { type: 'string' }, registers: { type: 'object', description: 'For example {"d0": 5, "a0": "myTable"}', additionalProperties: ADDRESS } }, ['label']) },
   { name: 'run_javascript', description: 'Evaluates JavaScript in the page and returns the result. Useful objects: MACHINE (ram, getRAMValue(address, size, signed), allocRAM), regs (d[], a[], x, n, z, v, c), TOOLS, MYFX (the FX), CODERPARSER_SINGLETON.',
     inputSchema: args({ code: { type: 'string' } }, ['code']) }

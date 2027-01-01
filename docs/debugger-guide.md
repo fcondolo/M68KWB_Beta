@@ -1,6 +1,6 @@
 ---
 title: M68KWB debugger guide
-subtitle: For the VS Code extension M68KWB Debug 0.8.0, 30 December 2026
+subtitle: For the VS Code extension M68KWB Debug 0.9.0, 31 December 2026
 ---
 
 This guide explains how to look at your program, how to **add a watch**, how to **add an M68K check** (lock a register, protect memory), and how to let an AI assistant debug with you through **MCP**.
@@ -212,7 +212,7 @@ Set a breakpoint in its `.js` file. Step Into goes from the JavaScript to the as
 
 ## Profile a frame
 
-Click the dial at the end of the debug toolbar. The **M68K Profiler** panel records 50 frames and shows where the cycles of the longest one go: by routine, by label and by source line. The display, the blitter and the JavaScript are not counted.
+Click the dial at the end of the debug toolbar. The **M68K Profiler** panel records 50 frames and shows where the cycles of the longest one go: by routine, by label and by source line. On the Amiga, the cycles include the time lost because the display, the sound and the blitter use the memory; the blits are drawn under the timeline. The JavaScript is not counted.
 
 # Debug with an AI assistant (MCP)
 

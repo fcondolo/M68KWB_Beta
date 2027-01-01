@@ -171,6 +171,10 @@ const OCS_CONFIG = {
     M68K_TICKS_PER_SECOND   : 7093790,
     // 2: exact durations of the 68000 (Motorola). 4: as on the ST, the CPU waits for a multiple of 4 cycles before each access to the bus.
     CPU_BUS_ALIGN           : 2,
+    // true: counts the cycles that the 68000 loses because the display (bitplanes, sprites, copper), the sound and the blitter use the memory,
+    //       and the time taken by the blitter. This is what happens on an Amiga 500.
+    // false: only counts the instructions, as if the program was in fast memory, and the blitter takes no time
+    count_dma               : true,
     // Horizontal position of a copper WAIT whose next MOVE shows from the leftmost pixel of the image, border included.
     // 1 unit = 2 low resolution pixels: a standard screen (DIWSTRT = $2c81) begins 36 pixels further, at $3c ($3d in a copperlist).
     COPPER_SCREEN_LEFT_X    : 0x2a,

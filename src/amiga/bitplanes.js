@@ -224,6 +224,7 @@ function bitplanes_update() {
 			useColorIndex(0);	// write color00 outside of display window
 			drawLowresPixel(BPL_R, BPL_G, BPL_B);
 		}
+		MACHINE.dma.endLine(rasterY);
 		d += 4 * AMIGA_screenScaleX * (monitor_w - SIMU_DEFAULT_WIDTH);
 	}
 
@@ -305,6 +306,7 @@ function bitplanes_update() {
 			if (newPointers & (1 << i)) bplReadY[i] = 0;
 			else if (i < readCount) bplReadY[i] += bplHorizByteCount + bitplaneMod[i];
 		}
+		MACHINE.dma.endLine(rasterY);
 		d += 4 * AMIGA_screenScaleX * (monitor_w - SIMU_DEFAULT_WIDTH);
 	}
 	
@@ -320,6 +322,7 @@ function bitplanes_update() {
 			useColorIndex(0);	// write color00 outside of display window
 			drawLowresPixel(BPL_R, BPL_G, BPL_B);
 		}
+		MACHINE.dma.endLine(rasterY);
 		d += 4 * AMIGA_screenScaleX * (monitor_w - SIMU_DEFAULT_WIDTH);
 	}
 

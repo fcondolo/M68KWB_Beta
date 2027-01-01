@@ -33,7 +33,7 @@ blockquote{margin:1em 0;padding:.4em 1em;border-left:4px solid #6b8fd6;backgroun
 <body>
 <header id="title-block-header">
 <h1 class="title">M68KWB debugger guide</h1>
-<p class="subtitle">For the VS Code extension M68KWB Debug 0.8.0, 30
+<p class="subtitle">For the VS Code extension M68KWB Debug 0.9.0, 31
 December 2026</p>
 </header>
 <nav id="TOC" role="doc-toc">
@@ -558,8 +558,7 @@ constructor or an <code>async</code> function.</p>
 <h2 id="profile-a-frame">Profile a frame</h2>
 <p>Click the dial at the end of the debug toolbar. The <strong>M68K
 Profiler</strong> panel records 50 frames and shows where the cycles of
-the longest one go: by routine, by label and by source line. The
-display, the blitter and the JavaScript are not counted.</p>
+the longest one go: by routine, by label and by source line. On the Amiga, the cycles include the time lost because the display, the sound and the blitter use the memory; the blits are drawn under the timeline. The JavaScript is not counted.</p>
 <h1 id="debug-with-an-ai-assistant-mcp">Debug with an AI assistant
 (MCP)</h1>
 <p>MCP is a standard way to give tools to an AI assistant. The M68KWB

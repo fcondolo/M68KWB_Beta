@@ -169,6 +169,7 @@ function copper_processOneInstr(_x, _y, _breakIfWait = false) {
 			MACHINE.unpauseMemCheck();
 			return false;
 		}
+		if (copper_waitPtr !== cper_cur) MACHINE.dma.copper(_x, _y, 0);
 		if ((word2 & (1<<15)) == 0) // wait blitter bit is cleared ==> wait for blitter (yes, wait when it's cleared, not set)
 			AMIGA_NEED_WAIT_BLT = false;
 		if (word1 == 0xffff) { // end of copperlist?
@@ -207,6 +208,7 @@ function copper_processOneInstr(_x, _y, _breakIfWait = false) {
 	else { // move
 		cper_cur += 4; // increment before calling AMIGA_setCustom, because AMIGA_setCustom might execute a copjmp
 		copper_curLine = _y;
+		MACHINE.dma.copper(_x, _y, copper_lastRegister);
 		AMIGA_setCustom(word1,word2,true);
 		if (isHires && bitpane_bplCount > 2 && _x >= DisplayDataFetchFirstPix && _x <= DisplayDataFetchLastPix)
 			copperExecMove = 16; // high resolution bitplanes need twice as many cycles

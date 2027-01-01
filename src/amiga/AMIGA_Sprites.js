@@ -89,7 +89,8 @@ class AMIGA_Sprites {
     }
 
     // Reads 2 words from SPRxPT and stores them in 2 registers
-    readDMA(_index, _reg1, _reg2) {
+    readDMA(_index, _reg1, _reg2, _rasterY) {
+        MACHINE.dma.sprite(_index, _rasterY);
         const ptr = SPR0PTH / 2 + _index * 2;
         const ram = MACHINE.ram;
         // Direct access to the RAM, as for bitplanes: the real machine has no memory protection
@@ -124,9 +125,9 @@ class AMIGA_Sprites {
             if (rasterY == s.y) s.dmaActive = true;
             if (rasterY == s.vstop || rasterY == SPRITES_FIRST_DMA_LINE) {
                 s.dmaActive = false;
-                if (DMAEnabled) t.readDMA(i, 0, 2);     // SPRxPOS, SPRxCTL
+                if (DMAEnabled) t.readDMA(i, 0, 2, rasterY);     // SPRxPOS, SPRxCTL
             } else if (s.dmaActive && DMAEnabled)
-                t.readDMA(i, 4, 6);                     // SPRxDATA, SPRxDATB
+                t.readDMA(i, 4, 6, rasterY);                     // SPRxDATA, SPRxDATB
             if (s.armed) t.lineIsEmpty = false;
         }
         if (!t.lineIsEmpty && !t.warned && (AMIGA_customregs[BPLCON0/2] & 0x7000) == 0) {

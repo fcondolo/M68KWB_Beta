@@ -156,12 +156,11 @@ const FMODE =	 0x1fc;
 var AMIGA_NEED_WAIT_BLT  = false;
 var AMIGA_LASTBLIT_LINE = null;
 
-// Position of the raster beam, from the number of cycles executed since the last VBL: 454 cycles per line, 227 positions
+// Position of the raster beam: 227 positions per line. It is computed from the cycles executed, see dma.js
 function AMIGA_updateBeam() {
-	const c = M68K_INTERRUPT_COUNTER % M68K_TICKS_PER_FRAME;
-	const line = Math.floor(c / 454);
+	const pos = MACHINE.dma.pos, line = Math.floor(pos / DMA_LINE_SLOTS);
 	AMIGA_customregs[VPOSR/2] = line >> 8;
-	AMIGA_customregs[VHPOSR/2] = (line & 255) << 8 | (c % 454) >> 1;
+	AMIGA_customregs[VHPOSR/2] = (line & 255) << 8 | pos % DMA_LINE_SLOTS;
 }
 
 /**
@@ -174,8 +173,10 @@ function AMIGA_getCustom(_index) {
 	if (_index%2 != 0) 
 		debug("reading CUSTOM register at an ODD address");
 	if (_index == VPOSR || _index == VHPOSR) AMIGA_updateBeam();
-	if (_index == DMACONR)
+	if (_index == DMACONR) {
 		AMIGA_NEED_WAIT_BLT = false; // very approximate way to test if blitter status has been checked
+		if (MACHINE.dma && MACHINE.dma.isBlitterBusy()) return AMIGA_customregs[_index/2] | 1<<14;
+	}
 	return AMIGA_customregs[_index/2];
 }
 
@@ -183,8 +184,10 @@ function AMIGA_getCustom_B(_index) {
 	if (_index >= VPOSR && _index <= VHPOSR + 1) AMIGA_updateBeam();
 	let v = AMIGA_customregs[_index>>>1];
 	if (_index%2 == 0) {
-		if (_index == DMACONR)
+		if (_index == DMACONR) {
 			AMIGA_NEED_WAIT_BLT = false; // very approximate way to test if blitter status has been checked
+			if (MACHINE.dma.isBlitterBusy()) v |= 1<<14;
+		}
 		return (v>>>8)&0xff; // want the MSB
 	}
 	return v&0xff;		// want the LSB
@@ -266,6 +269,7 @@ function AMIGA_onCustomWrite(_index, _value, _fromCopper = false) {
 			AMIGA_customregs[DMACONR/2] = saveDMACON; // clear blitter busy bit
 			TIME_MACHINE.paused = false;
             MACHINE.errorContext.blitter = null; // finished
+			if (saveDMACON & (1<<6)) MACHINE.dma.onBlit(_fromCopper);
 		break;
 		case DMACON: {
 			if (_value & 0x8000) 
@@ -369,8 +373,11 @@ function custom_isCustomAdrs(_p) {
 function AMIGA_custom_update() {
 	if (DEBUGGER_DumpCopperList == 1)
 		DEBUGGER_DumpCopperList = 2
+	MACHINE.dma.beginPicture();
 	copper_onNewFrame();
+	MACHINE.dma.endLine(0);
 	bitplanes_update();
+	if (!MACHINE.stop) MACHINE.dma.endPicture();
 	if (DEBUGGER_DumpCopperList == 2) {
 		DEBUGGER_DumpCopperList = 0; // clear only if full copperlist dumped
 		let msg = copper_toHTML();

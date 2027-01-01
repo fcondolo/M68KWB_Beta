@@ -305,6 +305,9 @@ class MCPLink {
 
   cmd_get_status() { return this.status(); }
 
+  // Amiga: cycles that the CPU waited, since the beginning, because the display and the blitter use the memory
+  lostCycles() { return MACHINE && MACHINE.dma && MACHINE.dma.isOn() ? { toDisplay: MACHINE.dma.lostToDisplay, toBlitter: MACHINE.dma.lostToBlitter } : null; }
+
   cmd_run_frames(args) {
     let t = this;
     t.needsFX();
@@ -314,6 +317,7 @@ class MCPLink {
     const count = Math.min(Math.max(1, args.count || 1), 10000);
     const start = Date.now();
     let i = 0, min = Infinity, max = 0, total = 0, last = 0;
+    const lost = t.lostCycles();
     if (!MYFX.SYS_initialized) t.oneFrame();  // init
     const first = MYFX.updatedFramesCount;
     for (let calls = 0; i < count && calls < count * 4 + 10 && !t.isPaused() && !t.isStopped(); calls++) {
@@ -331,6 +335,7 @@ class MCPLink {
       if (Date.now() - start > 20000) break;
     }
     if (i > 0) t.cycles = { last, min, max, average: Math.round(total / i), frames: i, available: M68K_TICKS_PER_FRAME };
+    if (i > 0 && lost) t.cycles.averageLost = { toDisplay: Math.round((t.lostCycles().toDisplay - lost.toDisplay) / i), toBlitter: Math.round((t.lostCycles().toBlitter - lost.toBlitter) / i) };
     if (args.pause_after && !t.isPaused()) SET_PAUSE(true);
     return t.status();
   }
@@ -571,11 +576,12 @@ class MCPLink {
     if (!t.findLabel(args.label)) throw new Error('Unknown label: ' + args.label);
     if (!MYFX.SYS_initialized && !args.before_init) t.oneFrame();
     if (args.registers) t.cmd_set_registers({ values: args.registers });
-    const before = M68K_CYCLES, instr = M68K_EXECUTED;
+    const before = M68K_CYCLES, instr = M68K_EXECUTED, lost = t.lostCycles();
     invoke68K(args.label);
     const s = t.status();
     s.completed = !t.isPaused() && !t.isStopped();
     s.cycles = M68K_CYCLES - before;
+    if (lost) s.cyclesLost = { toDisplay: t.lostCycles().toDisplay - lost.toDisplay, toBlitter: t.lostCycles().toBlitter - lost.toBlitter };
     s.instructions = M68K_EXECUTED - instr;
     s.registers = t.registers();
     return s;

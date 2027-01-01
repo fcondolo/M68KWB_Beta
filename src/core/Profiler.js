@@ -5,8 +5,8 @@
   and the main loop calls PROFILER.frame() at the beginning of each frame.
   A frame is what is executed between two updates of the FX: FX_Update(), asmUpdate and the interrupts.
 
-  Only the cycles of the 68000 are known: neither the time that the display or the blitter steal to the CPU,
-  nor the time spent in javascript.
+  On the Amiga, the cycles include the time that the CPU waits because the display and the blitter use the memory: see src/amiga/dma.js.
+  The time spent in javascript is not known.
 */
 class FrameProfiler {
   constructor() {
@@ -28,13 +28,15 @@ class FrameProfiler {
     this.parser = CODERPARSER_SINGLETON;
     this.cycles = new Uint32Array(MACHINE.ram.length >> 1); // by address / 2, for the current frame
     this.hits = new Uint32Array(MACHINE.ram.length >> 1);
+    this.waits = new Uint32Array(MACHINE.ram.length >> 1); // part of the cycles lost because of the display and the blitter
+    if (MACHINE.dma) MACHINE.dma.log = [];
     this.on = true;
   }
 
   stop() { // the frame that is not finished is not kept
     this.on = false;
     this.current = null;
-    this.cycles = this.hits = null;
+    this.cycles = this.hits = this.waits = null;
   }
 
   // beginning of a frame, end of the previous one
@@ -42,10 +44,11 @@ class FrameProfiler {
     const f = this.current;
     if (f) {
       this.closeAll();
-      f.lines = new Uint32Array(f.touched.length * 3);
+      if (MACHINE.dma) this.closeDMA(f, MACHINE.dma);
+      f.lines = new Uint32Array(f.touched.length * 4);
       f.touched.forEach((a, i) => {
-        f.lines[i * 3] = a << 1; f.lines[i * 3 + 1] = this.cycles[a]; f.lines[i * 3 + 2] = this.hits[a];
-        this.cycles[a] = this.hits[a] = 0;
+        f.lines[i * 4] = a << 1; f.lines[i * 4 + 1] = this.cycles[a]; f.lines[i * 4 + 2] = this.hits[a]; f.lines[i * 4 + 3] = this.waits[a];
+        this.cycles[a] = this.hits[a] = this.waits[a] = 0;
       });
       delete f.touched;
       this.frames.push(f);
@@ -54,6 +57,21 @@ class FrameProfiler {
     this.stack = [];
     // calls: address, start, duration, depth of each call, in the order of the calls
     this.current = { total: 0, touched: [], routines: new Map(), calls: [], lost: 0 };
+    const dma = MACHINE.dma;
+    if (dma) this.current.dma = { begin: dma.time, display: dma.lostToDisplay, blitter: dma.lostToBlitter, usage: dma.usage };
+  }
+
+  // Amiga: cycles lost during the frame, and blits: start, duration, and the instruction that started them
+  closeDMA(f, dma) {
+    const d = f.dma;
+    d.display = dma.lostToDisplay - d.display;
+    d.blitter = dma.lostToBlitter - d.blitter;
+    d.blits = dma.log.map(b => {
+      const start = Math.max(0, b.begin - d.begin) * 2, running = b.end === undefined;
+      const end = running ? Math.max(M68K_TICKS_PER_FRAME, f.total) : (b.end - d.begin) * 2;
+      return { start, time: Math.max(0, end - start), running, source: b.source, copper: !!b.copper, line: b.line, width: b.width, height: b.height };
+    });
+    dma.log = dma.log.filter(b => b.end === undefined); // it goes on in the next frame
   }
 
   open(address, sp, interrupt) {
@@ -76,7 +94,7 @@ class FrameProfiler {
   closeAll() { if (this.current) while (this.stack.length) this.close(); }
 
   // An instruction was executed. out: what it returned, 'exit' when the program returns to javascript
-  add(address, cycles, line, out) {
+  add(address, cycles, line, out, waits = 0) {
     const f = this.current, s = this.stack;
     if (!f) return;
     if (!s.length) this.open(address, 0, MACHINE.super);
@@ -85,6 +103,7 @@ class FrameProfiler {
     if (!this.hits[a]) f.touched.push(a);
     this.hits[a]++;
     this.cycles[a] += cycles;
+    this.waits[a] += waits;
     f.total += cycles;
     s[s.length - 1].routine.own += cycles;
     switch (line.instr) {
@@ -124,8 +143,8 @@ class FrameProfiler {
     const index = new Map(routines.map((r, i) => [r.address, i]));
 
     const labels = new Map(), lines = new Map();
-    for (let i = 0; i < f.lines.length; i += 3) {
-      const adrs = f.lines[i], cycles = f.lines[i + 1], hits = f.lines[i + 2];
+    for (let i = 0; i < f.lines.length; i += 4) {
+      const adrs = f.lines[i], cycles = f.lines[i + 1], hits = f.lines[i + 2], waits = f.lines[i + 3];
       const label = name(adrs);
       if (!labels.has(label)) labels.set(label, { name: label, place: [-1, 0], first: Infinity, own: 0 });
       const lb = labels.get(label);
@@ -133,7 +152,8 @@ class FrameProfiler {
       if (adrs < lb.first) { lb.first = adrs; lb.place = place(adrs); }
       const p = place(adrs), key = p[0] < 0 ? 'a' + adrs : p.join();
       let ln = lines.get(key); // a line in a macro or a REPT gives several instructions
-      if (!ln) lines.set(key, ln = { place: p, text: ((DebugTools.lineAt(adrs) || {}).filtered || '$' + adrs.toString(16)).trim(), own: 0, hits: 0 });
+      if (!ln) lines.set(key, ln = { place: p, text: ((DebugTools.lineAt(adrs) || {}).filtered || '$' + adrs.toString(16)).trim(), own: 0, hits: 0, waits: 0 });
+      ln.waits += waits;
       ln.own += cycles;
       ln.hits += hits;
     }
@@ -150,10 +170,20 @@ class FrameProfiler {
     const calls = [];
     for (let i = 0; i < f.calls.length; i += 4) if (f.calls[i + 2] >= shortest) calls.push(index.get(f.calls[i]), f.calls[i + 1], f.calls[i + 2], f.calls[i + 3]);
 
+    let dma; // Amiga only. Cycles waited by the CPU, cycles used by each kind of DMA in a frame, and blits
+    if (f.dma && MACHINE.dma.isOn()) {
+      const d = f.dma, MAX_BLITS = 4000;
+      dma = { waitDisplay: d.display, waitBlitter: d.blitter, usage: d.usage, blitterTime: d.blits.reduce((t, b) => t + b.time, 0), hiddenBlits: Math.max(0, d.blits.length - MAX_BLITS) };
+      dma.blits = d.blits.slice(0, MAX_BLITS).map(b => ({
+        start: b.start, time: b.time, running: b.running, line: b.line, width: b.width * 16, height: b.height, copper: b.copper,
+        place: b.source ? place(b.source.codeSectionOfs) : [-1, 0]
+      }));
+    }
+
     const amiga = FX_INFO.platform == 'OCS', byCycles = (a, b) => b.own - a.own;
     return {
       frame: number, totals, total: f.total, available: M68K_TICKS_PER_FRAME, cyclesPerRasterLine: amiga ? 454 : 512, platform: FX_INFO.platform,
-      files, routines, calls, hiddenCalls: count - calls.length / 4 + f.lost,
+      dma, files, routines, calls, hiddenCalls: count - calls.length / 4 + f.lost,
       labels: [...labels.values()].sort(byCycles).map(l => ({ name: l.name, place: l.place, own: l.own })),
       lines: [...lines.values()].sort(byCycles)
     };

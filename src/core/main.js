@@ -103,8 +103,10 @@ function* main_callFX(_name, ..._args) {
 
 // One frame of the FX. It can be suspended at each "yield", when the program is paused: see Runner.js
 function* main_frame() {
+  if (MACHINE && MACHINE.dma && !CPU_CONFIG.vbl_from_cycles) MACHINE.dma.onNewFrame();
   if (PROFILER.on) PROFILER.frame();
   if (DEBUGGER_SHOWCPUCYCLES) M68K_CYCLES = 0;
+  const lostCycles = MACHINE && MACHINE.dma ? MACHINE.dma.lostToDisplay + MACHINE.dma.lostToBlitter : 0;
   if (SOUND.on) SOUND.beginFrame();
   if ((!MACHINE) || (!MACHINE.stop)) {
     if (DEBUGGER_PAUSEUPDATE) RUN.breakIn();
@@ -130,7 +132,8 @@ function* main_frame() {
   if (DEBUGGER_SHOWCPUCYCLES) {
     if (M68K_MINCYCLES == -1 || M68K_CYCLES < M68K_MINCYCLES) M68K_MINCYCLES = M68K_CYCLES;
     if (M68K_MAXCYCLES == -1 || M68K_CYCLES > M68K_MAXCYCLES) M68K_MAXCYCLES = M68K_CYCLES;
-    ShowDebugLog("cycles: " + M68K_CYCLES + "<br>min: " + M68K_MINCYCLES + "<br>max: " + M68K_MAXCYCLES);
+    const waited = MACHINE && MACHINE.dma ? MACHINE.dma.lostToDisplay + MACHINE.dma.lostToBlitter - lostCycles : 0;
+    ShowDebugLog("cycles: " + M68K_CYCLES + (waited ? "<br>of which waiting for the display and the blitter: " + waited : "") + "<br>min: " + M68K_MINCYCLES + "<br>max: " + M68K_MAXCYCLES);
   }
   BENCHMARKS.update();
 
